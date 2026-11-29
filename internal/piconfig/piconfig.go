@@ -74,6 +74,15 @@ const (
 	defaultContextWindow = 262144
 	oracleContextWindow  = 1050000
 
+	// maxOutputTokens is the maxTokens field on every dbproxy model entry.
+	// pi's provider composer defaults a model without maxTokens to 16384,
+	// and replies died at that default long before the model's own cap:
+	// glm-5.3-flash allows 65536 output tokens (max_output_length in
+	// api.darkbloom.dev/v1/models) and honours the client's max_tokens
+	// exactly. The openrouter entries stay uncapped: there the preset's
+	// own config governs the request.
+	maxOutputTokens = 65536
+
 	dbproxyProvider = "dbproxy"
 	dbproxyBaseURL  = "http://127.0.0.1:8787/v1"
 	openrouterBase  = "https://openrouter.ai/api/v1"
@@ -253,7 +262,9 @@ func emitModels(dir string, ps map[string]Pick, apply bool, out *Result) error {
 		}
 		delete(stale, slug) // being regenerated below
 		setEntry(providers, "openrouter", modelEntry(p), false)
-		setEntry(providers, dbproxyProvider, modelEntry(p), true)
+		dbEntry := modelEntry(p)
+		dbEntry["maxTokens"] = maxOutputTokens
+		setEntry(providers, dbproxyProvider, dbEntry, true)
 	}
 	for _, entry := range stale {
 		setEntry(providers, "openrouter", entry, false)

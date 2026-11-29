@@ -256,6 +256,9 @@ func checkShape(t *testing.T, models map[string]any) {
 	if _, ok := worker["reasoning"]; ok {
 		t.Fatal("worker entry must not claim reasoning")
 	}
+	if _, ok := worker["maxTokens"]; ok {
+		t.Fatal("worker openrouter entry must not set maxTokens: the preset's config governs there")
+	}
 	for _, slug := range preset.ManagedSlugs() {
 		entry := findEntry(t, models, "openrouter", "@preset/"+slug)
 		if got, _ := entry["managedBy"].(string); got != managedBy {
@@ -270,6 +273,10 @@ func checkDBProxyProvider(t *testing.T, models map[string]any) {
 	for _, slug := range preset.ManagedSlugs() {
 		if ids := modelIDs(t, models, "dbproxy"); !contains(ids, "@preset/"+slug) {
 			t.Fatalf("dbproxy provider missing @preset/%s: %v", slug, ids)
+		}
+		entry := findEntry(t, models, "dbproxy", "@preset/"+slug)
+		if got, _ := entry["maxTokens"].(float64); got != maxOutputTokens {
+			t.Fatalf("@preset/%s dbproxy maxTokens = %v, want %d", slug, got, maxOutputTokens)
 		}
 	}
 	dbp := models["providers"].(map[string]any)[dbproxyProvider].(map[string]any)

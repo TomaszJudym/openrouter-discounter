@@ -340,8 +340,9 @@ For each managed slug the emit adds a `@preset/<slug>` model under the
 `openrouter` provider and the same id under the loopback `dbproxy` provider,
 with the cost derived from the winning row, then sets
 `subagents.agentOverrides` per builtin pi-subagents agent to
-`dbproxy/@preset/<slug>` or `openrouter/@preset/<slug>`, whichever surface's
-top row is cheaper. Merge-writes keep unmanaged keys, files are written
+`dbproxy/@preset/<slug>` whenever the Darkbloom-direct side has a row
+(dbproxy routes Darkbloom first and falls back to OpenRouter), else
+`openrouter/@preset/<slug>`. Merge-writes keep unmanaged keys, files are written
 atomically and skipped when their content is unchanged, and no secret is
 written: the emitted key is the `$OPENROUTER_API_KEY` environment
 interpolation.

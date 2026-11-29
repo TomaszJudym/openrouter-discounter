@@ -6,8 +6,9 @@
 //     same ids under the loopback dbproxy provider, so pi-subagents can
 //     route either surface;
 //   - settings.json: subagents.agentOverrides per builtin pi-subagents
-//     agent, choosing "dbproxy/<id>" or "openrouter/<id>" by whichever
-//     surface's top row is cheaper.
+//     agent, choosing "dbproxy/<id>" whenever the Darkbloom-direct side
+//     has a priced row (dbproxy routes Darkbloom first and falls back to
+//     OpenRouter), and "openrouter/<id>" only when it has none.
 //
 // Merge-write never clobbers unmanaged keys: existing provider blocks,
 // model entries and settings keys are kept, and only entries this package
@@ -151,10 +152,10 @@ func emit(dir string, res pipeline.Result, apply bool) (Result, error) {
 	return out, nil
 }
 
-// picks applies the surface rule per managed slug: the Darkbloom-direct
-// row wins (dbproxy surface) when it is no dearer than the OpenRouter
-// winner; otherwise the OpenRouter row wins. A slug with rows on neither
-// side is dropped.
+// picks applies the surface rule per managed slug: the dbproxy surface
+// whenever the Darkbloom-direct side has a priced row, regardless of price —
+// dbproxy routes Darkbloom first and falls back to OpenRouter; openrouter
+// only when Darkbloom has none. A slug with rows on neither side is dropped.
 func picks(res pipeline.Result) map[string]Pick {
 	slugs := preset.ManagedSlugs()
 	ps := make(map[string]Pick, len(slugs))
@@ -165,7 +166,7 @@ func picks(res pipeline.Result) map[string]Pick {
 		var viaDB bool
 		var row rank.Row
 		switch {
-		case hasDB && (!hasOR || db.Price <= or.Price):
+		case hasDB:
 			viaDB, row = true, db
 		case hasOR:
 			row = or

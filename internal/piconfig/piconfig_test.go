@@ -139,16 +139,17 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	}
 }
 
-// TestSurfaceRuleDarkbloomCheaper checks db wins when its row is no dearer
-// (ties included): the override uses dbproxy/ and the cost comes from the
-// direct row.
-func TestSurfaceRuleDarkbloomCheaper(t *testing.T) {
+// TestSurfaceRuleDarkbloomRow checks the dbproxy surface wins whenever the
+// direct side has a priced row, at any relative price: the override uses
+// dbproxy/ and the cost comes from the direct row.
+func TestSurfaceRuleDarkbloomRow(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		orPrice, dbPrice float64
 	}{
 		{"db cheaper", 0.5, 0.3},
 		{"tie", 0.5, 0.5},
+		{"db dearer", 0.3, 0.5},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -170,27 +171,6 @@ func TestSurfaceRuleDarkbloomCheaper(t *testing.T) {
 				t.Fatalf("dbproxy provider missing the preset id: %v", ids)
 			}
 		})
-	}
-}
-
-// TestSurfaceRuleOpenRouterCheaper checks openrouter wins when its row is
-// strictly cheaper: the override uses openrouter/ and the cost comes from
-// the OpenRouter row.
-func TestSurfaceRuleOpenRouterCheaper(t *testing.T) {
-	dir := t.TempDir()
-	if _, err := Emit(dir, fixture(0.3, 0.5)); err != nil {
-		t.Fatal(err)
-	}
-	settings := readConfig(t, filepath.Join(dir, settingsFile))
-	got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
-	if want := "openrouter/@preset/admech-code"; got != want {
-		t.Fatalf("worker override = %q, want %q", got, want)
-	}
-	models := readConfig(t, filepath.Join(dir, modelsFile))
-	entry := findEntry(t, models, "openrouter", "@preset/admech-code")
-	cost, _ := entry["cost"].(map[string]any)
-	if got, want := cost["input"].(float64), 0.3; got != want {
-		t.Fatalf("cost.input = %v, want the OpenRouter row's %v", got, want)
 	}
 }
 

@@ -5,10 +5,12 @@ package e2e
 // cmd/dbproxy serves the same presets over loopback, forwarding each
 // @preset/<slug> request to the Darkbloom-direct side first whenever the
 // slug has Darkbloom picks, falling back to OpenRouter. Scenario A prices
-// Darkbloom below OpenRouter, B above it (Darkbloom rows vanish for the
-// byDiscount roles, so those go OpenRouter; the byCost roles keep a dearer
-// row and dbproxy still tries it first), C flips the price under a running
-// proxy and watches the route table follow.
+// Darkbloom below OpenRouter, B above it (the dearer direct row is then no
+// discount: the report sectors and byDiscount roles, which rank discounted
+// rows only, lose their Direct side and go OpenRouter, while the byCost
+// roles keep the dearer row and the surface rule points them at dbproxy),
+// C flips the price under a running proxy and watches the route table
+// follow.
 //
 // The headless pi check in each scenario is opt-in: set E2E_PI=1 (and have
 // pi plus pi-subagents installed) to run one real pi turn through the
@@ -28,7 +30,7 @@ func TestDarkbloomWinsRoutesThroughProxy(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t, orExpensive, dbDirect)
 	s.runPipresets()
-	checkSurfaces(t, s, "dbproxy")
+	checkSurfaces(t, s, func(string) string { return "dbproxy" })
 
 	p := s.startProxy("1h")
 	if route := s.waitRoute(p, presetOracle, "darkbloom/", routeWait); route != "darkbloom/"+dbModelID {
@@ -70,12 +72,25 @@ func TestOpenRouterServesWhenNoDarkbloomRow(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t, orCheap, dbDirect)
 	s.runPipresets()
-	checkSurfaces(t, s, "openrouter")
+	// With OpenRouter discounted below Darkbloom the direct row is not a
+	// discount, so the Direct side carries rows only for the byCost roles,
+	// which rank from every priced row: those get the dbproxy surface;
+	// everything else — the worker's Code report sector and the byDiscount
+	// roles — has no direct row and goes openrouter.
+	byCost := map[string]bool{"evidence-auditor": true, "delegate": true, "scout": true}
+	checkSurfaces(t, s, func(agent string) string {
+		if byCost[agent] {
+			return "dbproxy"
+		}
+		return "openrouter"
+	})
 
-	// The byDiscount roles (oracle, reviewer, researcher) have no Darkbloom
-	// row at all once Darkbloom is dearer, so they route to OpenRouter; the
-	// byCost roles keep a dearer row and dbproxy still tries Darkbloom
-	// first for them — the surface rule runs either way.
+	// The byDiscount roles (oracle, reviewer, researcher) and the worker's
+	// Code report sector rank from discounted rows only, which vanish once
+	// Darkbloom is dearer than OpenRouter's discount, so they surface
+	// through OpenRouter; the byCost roles keep a dearer row — dbproxy still
+	// tries Darkbloom first for them, and the surface rule points them at
+	// dbproxy regardless of price.
 	p := s.startProxy("1h")
 	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
 		t.Errorf("route = %q, want openrouter", route)
@@ -139,10 +154,10 @@ func TestProxyRefreshesRoutes(t *testing.T) {
 	}
 }
 
-// checkSurfaces asserts the emitted config for a run where surface wins:
-// both providers carry the managed ids, the base URLs are the documented
-// production ones, and every overridden agent points at that surface.
-func checkSurfaces(t *testing.T, s *scenario, surface string) {
+// checkSurfaces asserts the emitted config for a run: both providers carry
+// the managed ids, the base URLs are the documented production ones, and
+// every overridden agent points at the surface `want` names for it.
+func checkSurfaces(t *testing.T, s *scenario, want func(agent string) string) {
 	t.Helper()
 	for _, provider := range []string{"openrouter", "dbproxy"} {
 		if ids := s.providerModelIDs(provider); !slices.Contains(ids, presetOracle) || !slices.Contains(ids, presetWorker) {
@@ -156,8 +171,8 @@ func checkSurfaces(t *testing.T, s *scenario, surface string) {
 		t.Errorf("dbproxy baseUrl = %v, want the loopback preset proxy", got)
 	}
 	for _, agent := range []string{"worker", "oracle", "reviewer", "researcher", "evidence-auditor", "delegate", "scout"} {
-		if got, want := s.agentOverride(agent), surface+"/"+presetSlug(agent); got != want {
-			t.Errorf("agentOverrides.%s.model = %q, want %q (%s wins on price)", agent, got, want, surface)
+		if got, want := s.agentOverride(agent), want(agent)+"/"+presetSlug(agent); got != want {
+			t.Errorf("agentOverrides.%s.model = %q, want %q", agent, got, want)
 		}
 	}
 }

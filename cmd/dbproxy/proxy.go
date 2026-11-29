@@ -35,10 +35,10 @@ var dropForDarkbloom = []string{"models", "provider", "preset", "route", "transf
 
 // Proxy serves the preset slugs as one OpenAI-compatible endpoint. A
 // request for "@preset/<slug>" tries the slug's Darkbloom picks (persona
-// and parameters injected here, since Darkbloom stores no presets) and the
-// OpenRouter preset (applied by OpenRouter), cheaper side first, falling
-// back on any error before the response starts. Anything else goes to
-// OpenRouter unchanged.
+// and parameters injected here, since Darkbloom stores no presets) first,
+// then the OpenRouter preset (applied by OpenRouter) as fallback, walking
+// both sides on any error before the response starts. Anything else goes
+// to OpenRouter unchanged.
 type Proxy struct {
 	HC           *http.Client
 	OpenRouter   string // API root, e.g. https://openrouter.ai/api/v1

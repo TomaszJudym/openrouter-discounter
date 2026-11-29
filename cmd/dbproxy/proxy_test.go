@@ -280,7 +280,7 @@ func TestModelsListsPresets(t *testing.T) {
 	}
 }
 
-func TestBuildRoutesCheaperSideFirst(t *testing.T) {
+func TestBuildRoutesDarkbloomFirst(t *testing.T) {
 	row := func(id, ep string, price float64) rank.Row {
 		return rank.Row{ModelID: id, Endpoint: ep, Serves: []string{ep}, Price: price, Scored: true, Score: 50}
 	}
@@ -288,6 +288,7 @@ func TestBuildRoutesCheaperSideFirst(t *testing.T) {
 		OpenRouter: []rank.SectorResult{
 			{Sector: rank.HermesDelegate, Rows: []rank.Row{row("v/a", "darkbloom/fp4", 0.05)}},
 			{Sector: rank.HermesReview, Rows: []rank.Row{row("v/b", "cheap/bf16", 0.01)}},
+			{Sector: rank.HermesCompress, Rows: []rank.Row{row("v/e", "cheap/bf16", 0.01)}},
 		},
 		Direct: []rank.SectorResult{
 			{Sector: rank.HermesDelegate, Rows: []rank.Row{
@@ -302,13 +303,19 @@ func TestBuildRoutesCheaperSideFirst(t *testing.T) {
 	}
 	rt := buildRoutes(res)
 	if d := rt["hermes-delegate"]; !d.dbFirst || strings.Join(d.direct, ",") != "a-4bit,b,c" {
-		t.Errorf("delegate = %+v, want darkbloom first (tie), top 3", d)
+		t.Errorf("delegate = %+v, want darkbloom first, top 3", d)
 	}
-	if r := rt["hermes-review"]; r.dbFirst {
-		t.Errorf("review = %+v, want openrouter first (cheaper)", r)
+	// Darkbloom is first even though the OpenRouter pick is far cheaper:
+	// price no longer decides ordering, only the presence of picks does.
+	if r := rt["hermes-review"]; !r.dbFirst || strings.Join(r.direct, ",") != "b" {
+		t.Errorf("review = %+v, want darkbloom first regardless of price", r)
 	}
 	if l := rt["hermes-light"]; !l.dbFirst {
 		t.Errorf("light = %+v, want darkbloom first (no OpenRouter pick)", l)
+	}
+	// A slug with no Darkbloom picks gets no route: OpenRouter only.
+	if _, ok := rt["hermes-compress"]; ok {
+		t.Errorf("compress = %+v, want no route (openrouter only)", rt["hermes-compress"])
 	}
 }
 

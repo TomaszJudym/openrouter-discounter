@@ -1,10 +1,11 @@
 // Command dbproxy serves the preset slugs locally for clients such as Hermes
 // Agent: point the client's OpenAI base URL at it and keep the model names
 // "@preset/<slug>". Each preset has two sides, the OpenRouter preset (kept
-// by the tracker) and up to 3 Darkbloom-direct models; dbproxy tries the
-// cheaper side first and falls back across both. Darkbloom stores no
-// presets and has no model fallback, so for Darkbloom dbproxy injects the
-// preset's prompt and parameters itself and walks the models in order.
+// by the tracker) and up to 3 Darkbloom-direct models; dbproxy always tries
+// the Darkbloom-direct side first for any slug that has Darkbloom picks and
+// falls back across both. Darkbloom stores no presets and has no model
+// fallback, so for Darkbloom dbproxy injects the preset's prompt and
+// parameters itself and walks the models in order.
 //
 // Picks are recomputed at start and every DBPROXY_REFRESH with the same
 // code the tracker runs (internal/pipeline) and held in memory only. A

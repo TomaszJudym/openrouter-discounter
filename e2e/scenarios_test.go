@@ -3,8 +3,11 @@ package e2e
 // The suite proves the two routing surfaces the repo emits end to end:
 // cmd/pipresets writes models.json/settings.json from live stub prices, and
 // cmd/dbproxy serves the same presets over loopback, forwarding each
-// @preset/<slug> request to whichever side wins on price. Scenario A prices
-// Darkbloom below OpenRouter, B above it, C flips the price under a running
+// @preset/<slug> request to the Darkbloom-direct side first whenever the
+// slug has Darkbloom picks, falling back to OpenRouter. Scenario A prices
+// Darkbloom below OpenRouter, B above it (Darkbloom rows vanish for the
+// byDiscount roles, so those go OpenRouter; the byCost roles keep a dearer
+// row and dbproxy still tries it first), C flips the price under a running
 // proxy and watches the route table follow.
 //
 // The headless pi check in each scenario is opt-in: set E2E_PI=1 (and have
@@ -63,16 +66,16 @@ func TestDarkbloomWinsRoutesThroughProxy(t *testing.T) {
 	})
 }
 
-func TestOpenRouterWinsWhenCheaper(t *testing.T) {
+func TestOpenRouterServesWhenNoDarkbloomRow(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t, orCheap, dbDirect)
 	s.runPipresets()
 	checkSurfaces(t, s, "openrouter")
 
 	// The byDiscount roles (oracle, reviewer, researcher) have no Darkbloom
-	// row at all once Darkbloom is dearer; the byCost roles keep a dearer
-	// row and must still pick OpenRouter — the surface rule's comparison
-	// runs either way.
+	// row at all once Darkbloom is dearer, so they route to OpenRouter; the
+	// byCost roles keep a dearer row and dbproxy still tries Darkbloom
+	// first for them — the surface rule runs either way.
 	p := s.startProxy("1h")
 	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
 		t.Errorf("route = %q, want openrouter", route)
@@ -114,8 +117,9 @@ func TestProxyRefreshesRoutes(t *testing.T) {
 	}
 	orBefore := len(s.or.chatsSnapshot())
 
-	// Flip OpenRouter below Darkbloom; the running proxy's next refresh
-	// must rebuild its table and prefer OpenRouter.
+	// Flip OpenRouter below Darkbloom: the oracle loses its Darkbloom row,
+	// so the running proxy's next refresh must drop the route and serve
+	// OpenRouter.
 	s.or.setPrice(orCheap)
 	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
 		t.Fatalf("route after the price flip = %q, want openrouter", route)
@@ -127,7 +131,8 @@ func TestProxyRefreshesRoutes(t *testing.T) {
 		t.Errorf("OpenRouter stub saw %v after the flip, want %s", calls, presetOracle)
 	}
 
-	// Flip back: the table follows in both directions.
+	// Flip back: the Darkbloom row returns and the table follows in both
+	// directions.
 	s.or.setPrice(orExpensive)
 	if route := s.waitRoute(p, presetOracle, "darkbloom/", routeWait); route != "darkbloom/"+dbModelID {
 		t.Fatalf("route after the second flip = %q, want darkbloom/%s", route, dbModelID)

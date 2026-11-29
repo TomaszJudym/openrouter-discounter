@@ -20,17 +20,10 @@ type route struct {
 type routes map[string]route
 
 // buildRoutes takes each preset's Darkbloom picks by the rule the
-// OpenRouter presets use (preset.Picks). Darkbloom goes first when its #1
-// costs no more than the OpenRouter preset's #1 (blended per Mtok under the
-// preset's own workload; a tie goes to the prepaid Darkbloom credits), or
-// when the OpenRouter preset routes nothing today.
+// OpenRouter presets use (preset.Picks). Any slug with Darkbloom picks
+// routes the Darkbloom-direct side first; OpenRouter is the fallback for
+// those slugs and the only backend for slugs with no Darkbloom picks.
 func buildRoutes(res pipeline.Result) routes {
-	orFirst := make(map[string]float64, len(res.OpenRouter))
-	for _, sr := range res.OpenRouter {
-		if picks := preset.Picks(sr.Rows); len(picks) > 0 {
-			orFirst[preset.Slugs[sr.Sector]] = picks[0].Price
-		}
-	}
 	out := make(routes, len(res.Direct))
 	for _, sr := range res.Direct {
 		slug, ok := preset.Slugs[sr.Sector]
@@ -42,8 +35,7 @@ func buildRoutes(res pipeline.Result) routes {
 		if len(ids) == 0 {
 			continue
 		}
-		orPrice, hasOR := orFirst[slug]
-		out[slug] = route{direct: ids, dbFirst: !hasOR || picks[0].Price <= orPrice}
+		out[slug] = route{direct: ids, dbFirst: true}
 	}
 	return out
 }

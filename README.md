@@ -282,8 +282,9 @@ model names `@preset/<slug>` and your OpenRouter key as the API key (it is
 forwarded to OpenRouter only). For Hermes Agent, use a custom provider
 with that `base_url` in place of `provider: openrouter`. Per request:
 
-- The side whose #1 costs less (blended per Mtok under the preset's
-  workload) goes first; a tie goes to Darkbloom (prepaid, no OpenRouter fee).
+- Darkbloom-direct is always tried first for any preset slug that has
+  Darkbloom picks; OpenRouter is the fallback backend for those slugs and
+  the only backend for slugs with no Darkbloom picks.
 - Darkbloom: the proxy injects the preset's system prompt (merged before the
   client's own system message) and parameters the client did not send
   (`min_p` dropped: Darkbloom does not take it), passes `tools` and messages

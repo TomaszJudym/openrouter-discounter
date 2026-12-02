@@ -2,13 +2,16 @@
 // preset models. It merge-writes two files in the agent dir:
 //
 //   - models.json: a "@preset/<slug>" entry per managed slug under the
-//     openrouter provider (with cost derived from the winning row) and the
+//     openrouter provider (with cost derived from the selected row) and the
 //     same ids under the loopback dbproxy provider, so pi-subagents can
 //     route either surface;
 //   - settings.json: subagents.agentOverrides per builtin pi-subagents
-//     agent, choosing "dbproxy/<id>" whenever the Darkbloom-direct side
-//     has a priced row (dbproxy routes Darkbloom first and falls back to
-//     OpenRouter), and "openrouter/<id>" only when it has none.
+//     agent, choosing "dbproxy/<id>" when its pinnable row is cheaper than
+//     OpenRouter's (dbproxy tries Darkbloom first and falls back to
+//     OpenRouter), and "openrouter/<id>" otherwise;
+//     subagents.defaultModel and .defaultProvider follow the worker's
+//     surface, so agents and callers without an explicit model inherit
+//     the same rule.
 //
 // Merge-write never clobbers unmanaged keys: existing provider blocks,
 // model entries and settings keys are kept, and only entries this package
@@ -161,21 +164,21 @@ func emit(dir string, res pipeline.Result, apply bool) (Result, error) {
 	return out, nil
 }
 
-// picks applies the surface rule per managed slug: the dbproxy surface
-// whenever the Darkbloom-direct side has a priced row, regardless of price —
-// dbproxy routes Darkbloom first and falls back to OpenRouter; openrouter
-// only when Darkbloom has none. A slug with rows on neither side is dropped.
+// picks applies the surface rule per managed slug: use dbproxy when its top
+// pinnable row is cheaper than OpenRouter's. If only one side has a pinnable
+// row, use that side; ties prefer OpenRouter. A slug with no pinnable rows is
+// dropped.
 func picks(res pipeline.Result) map[string]Pick {
 	slugs := preset.ManagedSlugs()
 	ps := make(map[string]Pick, len(slugs))
 	for _, slug := range slugs {
 		sector := orSector[slug]
-		or, hasOR := topRow(res.OpenRouter, sector)
-		db, hasDB := topRow(res.Direct, sector)
+		or, hasOR := topPresetRow(res.OpenRouter, sector)
+		db, hasDB := topPresetRow(res.Direct, sector)
 		var viaDB bool
 		var row rank.Row
 		switch {
-		case hasDB:
+		case hasDB && (!hasOR || db.Price < or.Price):
 			viaDB, row = true, db
 		case hasOR:
 			row = or
@@ -195,11 +198,14 @@ func picks(res pipeline.Result) map[string]Pick {
 	return ps
 }
 
-// topRow is the sector's winner row: rows are ranked, so the first one.
-func topRow(sectors []rank.SectorResult, sector string) (rank.Row, bool) {
+// topPresetRow returns the first row the preset can actually pin.
+func topPresetRow(sectors []rank.SectorResult, sector string) (rank.Row, bool) {
 	for _, sr := range sectors {
 		if string(sr.Sector) == sector && len(sr.Rows) > 0 {
-			return sr.Rows[0], true
+			rows := preset.Picks(sr.Rows)
+			if len(rows) > 0 {
+				return rows[0], true
+			}
 		}
 	}
 	return rank.Row{}, false
@@ -333,11 +339,13 @@ func toSlug(id string) (string, bool) {
 	return s, true
 }
 
-// emitSettings merge-writes settings.json's subagents.agentOverrides: each
-// builtin agent's entry gains (or replaces) its "model" field, keeping
-// every other key of the entry — thinking levels and the like — and every
-// other settings key. pi-subagents rejects unknown fields in override
-// entries, so no marker is added here.
+// emitSettings merge-writes settings.json's subagents section: each builtin
+// agent's agentOverrides entry gains (or replaces) its "model" field,
+// keeping every other key of the entry — thinking levels and the like —
+// and every other settings key. It also pins subagents.defaultModel and
+// subagents.defaultProvider to the worker's surface, so agents and callers
+// without an explicit model follow the same surface rule. pi-subagents
+// rejects unknown fields in override entries, so no marker is added here.
 func emitSettings(dir string, ps map[string]Pick, apply bool, out *Result) error {
 	path := filepath.Join(dir, settingsFile)
 	cur, err := readJSON(path)
@@ -366,6 +374,17 @@ func emitSettings(dir string, ps map[string]Pick, apply bool, out *Result) error
 			continue
 		}
 		overrides[agent] = map[string]any{"model": p.Model}
+	}
+	// The default follows the worker's slug through the same surface rule:
+	// an agent or caller without an explicit model inherits today's surface
+	// rather than a hand-pinned one. defaultProvider mirrors the provider
+	// part so bare model ids resolve onto the same surface. With no worker
+	// pick the keys are left exactly as the user set them.
+	if p, ok := ps[agentFor["worker"]]; ok {
+		if surface, _, found := strings.Cut(p.Model, "/"); found {
+			subagents["defaultProvider"] = surface
+		}
+		subagents["defaultModel"] = p.Model
 	}
 	data, err := render(root)
 	if err != nil {

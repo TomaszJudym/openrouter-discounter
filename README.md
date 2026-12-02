@@ -338,14 +338,18 @@ but never costs the report: it runs after the Telegram send.
 
 For each managed slug the emit adds a `@preset/<slug>` model under the
 `openrouter` provider and the same id under the loopback `dbproxy` provider,
-with the cost derived from the winning row, then sets
+with the cost derived from the selected row, then sets
 `subagents.agentOverrides` per builtin pi-subagents agent to
-`dbproxy/@preset/<slug>` whenever the Darkbloom-direct side has a row
-(dbproxy routes Darkbloom first and falls back to OpenRouter), else
-`openrouter/@preset/<slug>`. Merge-writes keep unmanaged keys, files are written
-atomically and skipped when their content is unchanged, and no secret is
-written: the emitted key is the `$OPENROUTER_API_KEY` environment
-interpolation.
+`dbproxy/@preset/<slug>` when its top pinnable row is cheaper than
+OpenRouter's (dbproxy tries Darkbloom first and falls back to OpenRouter);
+ties prefer OpenRouter, and if only one side has a pinnable row that side is
+used. It also pins `subagents.defaultModel` and
+`subagents.defaultProvider` to the worker's surface, so agents and
+callers without an explicit model follow the same rule; with no worker
+pick those two keys are left untouched. Merge-writes keep unmanaged keys,
+files are written atomically and skipped when their content is unchanged,
+and no secret is written: the emitted key is the `$OPENROUTER_API_KEY`
+environment interpolation.
 
 Managed slugs (`internal/preset.ManagedSlugs`) — the only slugs the emit
 ever writes or points an agent at:

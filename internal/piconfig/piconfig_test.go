@@ -17,7 +17,7 @@ import (
 func sector(name string, price float64) rank.SectorResult {
 	return rank.SectorResult{
 		Sector: rank.Sector(name),
-		Rows:   []rank.Row{{ModelID: "vendor/model-" + name, Endpoint: "prov/tag", Price: price, Was: price * 2, Pct: -50}},
+		Rows:   []rank.Row{{ModelID: "vendor/model-" + name, Endpoint: "prov/tag", Price: price, Was: price * 2, Pct: -50, Scored: true}},
 	}
 }
 
@@ -123,8 +123,11 @@ func TestMergePreservesUserKeys(t *testing.T) {
 		t.Fatalf("packages key lost: %v", settings["packages"])
 	}
 	sub := settings["subagents"].(map[string]any)
-	if got, _ := sub["defaultModel"].(string); got != "openrouter/x" {
-		t.Fatalf("subagents.defaultModel clobbered: %q", got)
+	if got, _ := sub["defaultModel"].(string); got != "openrouter/@preset/admech-code" {
+		t.Fatalf("subagents.defaultModel not repointed to the worker surface: %q", got)
+	}
+	if got, _ := sub["defaultProvider"].(string); got != "openrouter" {
+		t.Fatalf("subagents.defaultProvider = %q, want the worker surface", got)
 	}
 	worker := sub["agentOverrides"].(map[string]any)["worker"].(map[string]any)
 	if got, _ := worker["model"].(string); got != "openrouter/@preset/admech-code" {
@@ -139,17 +142,18 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	}
 }
 
-// TestSurfaceRuleDarkbloomRow checks the dbproxy surface wins whenever the
-// direct side has a priced row, at any relative price: the override uses
-// dbproxy/ and the cost comes from the direct row.
+// TestSurfaceRuleDarkbloomRow chooses the cheaper top pinnable row, preferring
+// OpenRouter on a tie.
 func TestSurfaceRuleDarkbloomRow(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		orPrice, dbPrice float64
+		wantSurface      string
+		wantCost         float64
 	}{
-		{"db cheaper", 0.5, 0.3},
-		{"tie", 0.5, 0.5},
-		{"db dearer", 0.3, 0.5},
+		{"db cheaper", 0.5, 0.3, "dbproxy", 0.3},
+		{"tie", 0.5, 0.5, "openrouter", 0.5},
+		{"db dearer", 0.3, 0.5, "openrouter", 0.3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
@@ -158,19 +162,53 @@ func TestSurfaceRuleDarkbloomRow(t *testing.T) {
 			}
 			settings := readConfig(t, filepath.Join(dir, settingsFile))
 			got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
-			if want := "dbproxy/@preset/admech-code"; got != want {
+			want := tc.wantSurface + "/@preset/admech-code"
+			if got != want {
 				t.Fatalf("worker override = %q, want %q", got, want)
+			}
+			sub := settings["subagents"].(map[string]any)
+			if got, _ := sub["defaultModel"].(string); got != want {
+				t.Fatalf("subagents.defaultModel = %q, want the worker surface", got)
+			}
+			if got, _ := sub["defaultProvider"].(string); got != tc.wantSurface {
+				t.Fatalf("subagents.defaultProvider = %q, want %s", got, tc.wantSurface)
 			}
 			models := readConfig(t, filepath.Join(dir, modelsFile))
 			entry := findEntry(t, models, "openrouter", "@preset/admech-code")
 			cost, _ := entry["cost"].(map[string]any)
-			if got, want := cost["input"].(float64), tc.dbPrice; got != want {
-				t.Fatalf("cost.input = %v, want the direct row's %v", got, want)
+			if got := cost["input"].(float64); got != tc.wantCost {
+				t.Fatalf("cost.input = %v, want the selected row's %v", got, tc.wantCost)
 			}
 			if ids := modelIDs(t, models, "dbproxy"); !contains(ids, "@preset/admech-code") {
 				t.Fatalf("dbproxy provider missing the preset id: %v", ids)
 			}
 		})
+	}
+}
+
+// TestUnscoredDirectRowDoesNotSelectDBProxy checks piconfig uses the same
+// scored, pinnable rows as the preset route rather than a price-only sector row.
+func TestUnscoredDirectRowDoesNotSelectDBProxy(t *testing.T) {
+	dir := t.TempDir()
+	direct := sector("code", 0.1)
+	direct.Rows[0].Scored = false
+	res := pipeline.Result{
+		OpenRouter: []rank.SectorResult{sector("code", 0.4)},
+		Direct:     []rank.SectorResult{direct},
+	}
+	if _, err := Emit(dir, res); err != nil {
+		t.Fatal(err)
+	}
+	settings := readConfig(t, filepath.Join(dir, settingsFile))
+	got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
+	if want := "openrouter/@preset/admech-code"; got != want {
+		t.Fatalf("worker override = %q, want %q", got, want)
+	}
+	models := readConfig(t, filepath.Join(dir, modelsFile))
+	entry := findEntry(t, models, "openrouter", "@preset/admech-code")
+	cost, _ := entry["cost"].(map[string]any)
+	if got, want := cost["input"].(float64), 0.4; got != want {
+		t.Fatalf("cost.input = %v, want the pinnable OpenRouter row's %v", got, want)
 	}
 }
 
@@ -185,6 +223,9 @@ func TestSurfaceRuleNoDarkbloomRow(t *testing.T) {
 	got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
 	if want := "openrouter/@preset/admech-code"; got != want {
 		t.Fatalf("worker override = %q, want %q", got, want)
+	}
+	if got, _ := settings["subagents"].(map[string]any)["defaultProvider"].(string); got != "openrouter" {
+		t.Fatalf("subagents.defaultProvider = %q, want openrouter", got)
 	}
 }
 
@@ -211,6 +252,25 @@ func TestNoPricedRowSkipsSlug(t *testing.T) {
 	}
 	if got := over["worker"].(map[string]any)["model"]; got != "openrouter/@preset/admech-code" {
 		t.Fatalf("worker override = %v", got)
+	}
+}
+
+// TestNoRowsLeavesSubagentDefaults checks a run with no priced rows
+// anywhere leaves subagents.defaultModel and .defaultProvider alone
+// instead of pinning them to a surface with no model behind it.
+func TestNoRowsLeavesSubagentDefaults(t *testing.T) {
+	dir := t.TempDir()
+	writeJSON(t, filepath.Join(dir, settingsFile), `{"subagents":{"defaultModel":"darkbloom/gemma-4-26b"}}`)
+	if _, err := Emit(dir, pipeline.Result{}); err != nil {
+		t.Fatal(err)
+	}
+	settings := readConfig(t, filepath.Join(dir, settingsFile))
+	sub := settings["subagents"].(map[string]any)
+	if got, _ := sub["defaultModel"].(string); got != "darkbloom/gemma-4-26b" {
+		t.Fatalf("subagents.defaultModel clobbered without a pick: %q", got)
+	}
+	if _, ok := sub["defaultProvider"]; ok {
+		t.Fatalf("defaultProvider invented without a pick: %v", sub["defaultProvider"])
 	}
 }
 

@@ -3,8 +3,8 @@
 // models. It runs the same selection pipeline as the tracker — the
 // OpenRouter side against the OpenRouter presets, the Darkbloom-direct side
 // against the loopback dbproxy — and applies the surface rule per role:
-// Darkbloom wins when its top row is no dearer than OpenRouter's. Nothing
-// here fetches on its own; internal/pipeline.Run does the fetching.
+// Darkbloom wins when its top pinnable row is cheaper than OpenRouter's.
+// internal/pipeline.Run does the fetching.
 //
 // Flags:
 //

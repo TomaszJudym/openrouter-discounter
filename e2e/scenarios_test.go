@@ -8,7 +8,7 @@ package e2e
 // Darkbloom below OpenRouter, B above it (the dearer direct row is then no
 // discount: the report sectors and byDiscount roles, which rank discounted
 // rows only, lose their Direct side and go OpenRouter, while the byCost
-// roles keep the dearer row and the surface rule points them at dbproxy),
+// roles keep the dearer row but the emitted config prefers cheaper OpenRouter),
 // C flips the price under a running proxy and watches the route table
 // follow.
 //
@@ -68,29 +68,18 @@ func TestDarkbloomWinsRoutesThroughProxy(t *testing.T) {
 	})
 }
 
-func TestOpenRouterServesWhenNoDarkbloomRow(t *testing.T) {
+func TestCheaperOpenRouterSurfaceIsSelected(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t, orCheap, dbDirect)
 	s.runPipresets()
-	// With OpenRouter discounted below Darkbloom the direct row is not a
-	// discount, so the Direct side carries rows only for the byCost roles,
-	// which rank from every priced row: those get the dbproxy surface;
-	// everything else — the worker's Code report sector and the byDiscount
-	// roles — has no direct row and goes openrouter.
-	byCost := map[string]bool{"evidence-auditor": true, "delegate": true, "scout": true}
-	checkSurfaces(t, s, func(agent string) string {
-		if byCost[agent] {
-			return "dbproxy"
-		}
-		return "openrouter"
-	})
+	// With OpenRouter cheaper, the direct row is not a discount. The Direct
+	// side still carries rows for byCost roles, but piconfig points every
+	// affected agent to the cheaper OpenRouter surface.
+	checkSurfaces(t, s, func(string) string { return "openrouter" })
 
-	// The byDiscount roles (oracle, reviewer, researcher) and the worker's
-	// Code report sector rank from discounted rows only, which vanish once
-	// Darkbloom is dearer than OpenRouter's discount, so they surface
-	// through OpenRouter; the byCost roles keep a dearer row — dbproxy still
-	// tries Darkbloom first for them, and the surface rule points them at
-	// dbproxy regardless of price.
+	// The byDiscount roles and worker lose their direct rows once Darkbloom
+	// is dearer. The byCost roles still have direct picks, but emitted
+	// settings keep them on the cheaper OpenRouter surface.
 	p := s.startProxy("1h")
 	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
 		t.Errorf("route = %q, want openrouter", route)

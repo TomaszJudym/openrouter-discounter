@@ -13,8 +13,8 @@ const (
 // same composite equation, price-heavy. Report sectors, expensive-long and
 // the hermes-* presets keep the global pair above.
 const (
-	personaPricePercent       = 80
-	personaPerformancePercent = 20
+	personaPricePercent       = 60
+	personaPerformancePercent = 40
 )
 
 // scoreWeight and priceWeight are the composite factors (0-1), the persona*

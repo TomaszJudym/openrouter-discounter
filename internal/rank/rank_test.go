@@ -464,8 +464,8 @@ func TestGlobalCompositeUnchanged(t *testing.T) {
 	if pricePercent != 50 || performancePercent != 50 {
 		t.Errorf("global pair = %d/%d, want 50/50", pricePercent, performancePercent)
 	}
-	if personaPricePercent != 80 || personaPerformancePercent != 20 {
-		t.Errorf("persona pair = %d/%d, want 80/20", personaPricePercent, personaPerformancePercent)
+	if personaPricePercent != 60 || personaPerformancePercent != 40 {
+		t.Errorf("persona pair = %d/%d, want 60/40", personaPricePercent, personaPerformancePercent)
 	}
 	// report sectors, admech-* (via Rank) and hermes-* byDiscount roles use
 	// composite: the global pair, never the persona pair.

@@ -145,7 +145,8 @@ With `OPENROUTER_MANAGEMENT_KEY` set, each run also repoints the OpenRouter pres
 composite ranking as the report (weights.go), scored on
 the category's score. `expensive-long` routes the 3 strongest discounted
 thinking models (catalog AA Intelligence Index, no price ceilings), ordered
-deepest discount first. `strongest-discount-half-light` routes to the top-3
+deepest discount first; its pin sets no max_price, so a rate above the
+pinned peak bills instead of rejecting the request. `strongest-discount-half-light` routes to the top-3
 discounted chat models with a catalog AA Intelligence Index, ranked by the
 same composite equation at the persona pair — price 40 / quality 60
 (`personaPricePercent` / `personaPerformancePercent` in weights.go); the

@@ -128,6 +128,42 @@ func TestUpdatePostsTop3Scored(t *testing.T) {
 	}
 }
 
+func TestUpdatePinsMaxPriceExceptExpensiveLong(t *testing.T) {
+	rows := []rank.Row{
+		{ModelID: "a/m", Endpoint: "gmi/fp8", Serves: []string{"gmi/fp8"}, Score: 90, Scored: true, PeakPrompt: 0.2, PeakCompletion: 0.8},
+	}
+	for _, tc := range []struct {
+		sector   rank.Sector
+		wantCaps bool
+	}{
+		{rank.Math, true},
+		{rank.ExpensiveLong, false},
+	} {
+		rec := &recorder{}
+		c := serverFor(t, rec, nil, http.StatusNotFound)
+		updated, err := c.Update(t.Context(), rank.SectorResult{Sector: tc.sector, Rows: rows})
+		if err != nil || !updated {
+			t.Fatalf("%s: Update() = %v, %v, want updated", tc.sector, updated, err)
+		}
+		if len(rec.postBodies) != 1 {
+			t.Fatalf("%s: POST count = %d, want 1", tc.sector, len(rec.postBodies))
+		}
+		prov, ok := rec.postBodies[0]["provider"].(map[string]any)
+		if !ok {
+			t.Fatalf("%s: provider = %v, want pinned", tc.sector, rec.postBodies[0]["provider"])
+		}
+		if got, want := fmtModels(prov["only"]), []string{"gmi/fp8"}; !slices.Equal(got, want) {
+			t.Errorf("%s: provider.only = %v, want %v", tc.sector, got, want)
+		}
+		if prov["allow_fallbacks"] != false {
+			t.Errorf("%s: allow_fallbacks = %v, want false", tc.sector, prov["allow_fallbacks"])
+		}
+		if _, has := prov["max_price"]; has != tc.wantCaps {
+			t.Errorf("%s: max_price present = %v, want %v", tc.sector, has, tc.wantCaps)
+		}
+	}
+}
+
 func TestUpdateSkipsWhenUnchanged(t *testing.T) {
 	rec := &recorder{}
 	cur := matchingVersion()

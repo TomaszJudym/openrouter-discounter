@@ -269,7 +269,7 @@ func (c *Client) Update(ctx context.Context, sr rank.SectorResult) (bool, error)
 	if !ok {
 		return false, fmt.Errorf("no spec for sector %q", sr.Sector)
 	}
-	models, p := topScored(sr.Rows, TopN)
+	models, p := topScored(sr.Sector, sr.Rows, TopN)
 	if len(models) == 0 {
 		return false, nil
 	}
@@ -323,8 +323,11 @@ func topRows(rows []rank.Row, n int) []rank.Row {
 }
 
 // topScored takes the preset's rows (see topRows); the pin lists their
-// endpoint tags and caps the price at their highest peak rates.
-func topScored(rows []rank.Row, n int) (models []string, p pin) {
+// endpoint tags and caps the price at their highest peak rates — except
+// expensive-long, which pins its endpoints but sets no max_price: the
+// preset exists to buy strength at any price, so a rate above the pinned
+// peak must bill, not reject the request.
+func topScored(sector rank.Sector, rows []rank.Row, n int) (models []string, p pin) {
 	for _, r := range topRows(rows, n) {
 		models = append(models, r.ModelID)
 		if r.Endpoint == "" {
@@ -332,6 +335,9 @@ func topScored(rows []rank.Row, n int) (models []string, p pin) {
 		}
 		if !slices.Contains(p.only, r.Endpoint) {
 			p.only = append(p.only, r.Endpoint)
+		}
+		if sector == rank.ExpensiveLong {
+			continue
 		}
 		p.maxPrompt = max(p.maxPrompt, ceilCap(r.PeakPrompt))
 		p.maxCompletion = max(p.maxCompletion, ceilCap(r.PeakCompletion))

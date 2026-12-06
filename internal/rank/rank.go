@@ -151,7 +151,8 @@ type Result struct {
 // non-batch rows with reasoning support), ordered deepest discount first;
 // ties keep strength order. Each model is re-picked for its Need (a 300k
 // request, so context tiers count and the endpoint must fit it). Price
-// ceilings do not apply.
+// ceilings do not apply, and the pin carries no max_price: a rate above
+// the pinned peak bills instead of rejecting the request.
 func SelectExpensiveLong(models []discounts.Model, discs []discounts.Discount) SectorResult {
 	catalog := make(map[string]discounts.Model, len(models))
 	for _, m := range models {

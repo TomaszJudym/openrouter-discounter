@@ -10,11 +10,11 @@ const (
 
 // Persona composite weights in percent, summing to 100, for the Disco
 // Elysium persona presets (strongest-discount-*, see SelectStrongestDiscount):
-// same composite equation, price-heavy. Report sectors, expensive-long and
+// same composite equation, quality-heavy. Report sectors, expensive-long and
 // the hermes-* presets keep the global pair above.
 const (
-	personaPricePercent       = 60
-	personaPerformancePercent = 40
+	personaPricePercent       = 40
+	personaPerformancePercent = 60
 )
 
 // scoreWeight and priceWeight are the composite factors (0-1), the persona*

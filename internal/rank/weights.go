@@ -4,8 +4,8 @@ package rank
 // discount (−Δ%), performance the benchmark score. Both terms are 0-100.
 // Edit both lines together; the openrouter-price-ratio skill rewrites them.
 const (
-	pricePercent       = 50
-	performancePercent = 50
+	pricePercent       = 30
+	performancePercent = 70
 )
 
 // Persona composite weights in percent, summing to 100, for the Disco

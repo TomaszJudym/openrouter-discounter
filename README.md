@@ -150,7 +150,7 @@ pinned peak bills instead of rejecting the request. `strongest-discount-half-lig
 discounted chat models with a catalog AA Intelligence Index, ranked by the
 same composite equation at the persona pair — price 40 / quality 60
 (`personaPricePercent` / `personaPerformancePercent` in weights.go); the
-global pair stays 50/50 for the report, `expensive-long`, `admech-*` and
+global pair stays 30/70 for the report, `expensive-long`, `admech-*` and
 hermes-*. All four Disco Elysium persona presets (strongest-discount-*) share
 that top-3; `auto-shivers` is not managed by this repo. It carries the HALF-LIGHT persona
 prompt with reasoning effort high and verbosity low, and adds sampling settings

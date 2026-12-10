@@ -461,8 +461,8 @@ func TestSelectStrongestDiscountPersonaComposite(t *testing.T) {
 }
 
 func TestGlobalCompositeUnchanged(t *testing.T) {
-	if pricePercent != 50 || performancePercent != 50 {
-		t.Errorf("global pair = %d/%d, want 50/50", pricePercent, performancePercent)
+	if pricePercent != 30 || performancePercent != 70 {
+		t.Errorf("global pair = %d/%d, want 30/70", pricePercent, performancePercent)
 	}
 	if personaPricePercent != 40 || personaPerformancePercent != 60 {
 		t.Errorf("persona pair = %d/%d, want 40/60", personaPricePercent, personaPerformancePercent)

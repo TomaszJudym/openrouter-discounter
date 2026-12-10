@@ -32,8 +32,8 @@ const (
 type price struct{ prompt, completion float64 }
 
 var (
-	orExpensive = price{prompt: 0.60, completion: 1.60} // discounted: 0.30 / 0.80
-	orCheap     = price{prompt: 0.04, completion: 0.12} // discounted: 0.02 / 0.06
+	orExpensive = price{prompt: 0.50, completion: 1.00} // at the price ceilings, dearer than dbDirect
+	orCheap     = price{prompt: 0.04, completion: 0.12} // cheaper than dbDirect
 	dbDirect    = price{prompt: 0.08, completion: 0.24}
 )
 

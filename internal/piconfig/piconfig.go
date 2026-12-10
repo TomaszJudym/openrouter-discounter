@@ -1,17 +1,22 @@
 // Package piconfig keeps the local pi agent pointed at the best-deal
 // preset models. It merge-writes two files in the agent dir:
 //
-//   - models.json: a "@preset/<slug>" entry per managed slug under the
-//     openrouter provider (with cost derived from the selected row) and the
-//     same ids under the loopback dbproxy provider, so pi-subagents can
-//     route either surface;
+//   - models.json: two explicit providers — openrouter (the OpenRouter API,
+//     key "$OPENROUTER_API_KEY") carrying one "@preset/<slug>" entry per
+//     managed slug, and darkbloom (the Darkbloom API, key
+//     "$DARKBLOOM_API_KEY") carrying the same slots under the real Darkbloom
+//     model id the direct selection picked;
 //   - settings.json: subagents.agentOverrides per builtin pi-subagents
-//     agent, choosing "dbproxy/<id>" when its pinnable row is cheaper than
-//     OpenRouter's (dbproxy tries Darkbloom first and falls back to
-//     OpenRouter), and "openrouter/<id>" otherwise;
-//     subagents.defaultModel and .defaultProvider follow the worker's
-//     surface, so agents and callers without an explicit model inherit
-//     the same rule.
+//     agent, naming exactly one fully-qualified model —
+//     "openrouter/@preset/<slug>" or "darkbloom/<real-id>" — whichever side
+//     has the cheaper top pinnable row (ties and single-side slots go to
+//     openrouter); subagents.defaultModel and .defaultProvider follow the
+//     worker's slot. An openrouter-routed agent carries no systemPrompt (the
+//     preset applies it server-side); a darkbloom-routed agent carries the
+//     slot's role prompt there, because Darkbloom has no presets to send it.
+//
+// Every choice is made here, at emit time: pi-subagents resolves one model
+// per launch and errors surface; nothing falls back across providers.
 //
 // Merge-write never clobbers unmanaged keys: existing provider blocks,
 // model entries and settings keys are kept, and only entries this package
@@ -28,9 +33,8 @@ import (
 	"math"
 	"os"
 	"path/filepath"
-	"slices"
-	"strings"
 
+	"github.com/tomaszjudym/openrouter-discounter/internal/discounts"
 	"github.com/tomaszjudym/openrouter-discounter/internal/pipeline"
 	"github.com/tomaszjudym/openrouter-discounter/internal/preset"
 	"github.com/tomaszjudym/openrouter-discounter/internal/rank"
@@ -77,22 +81,24 @@ const (
 	defaultContextWindow = 262144
 	oracleContextWindow  = 1050000
 
-	// maxOutputTokens is the maxTokens field on every dbproxy model entry.
+	// maxOutputTokens is the maxTokens field on every darkbloom model entry.
 	// pi's provider composer defaults a model without maxTokens to 16384,
 	// and replies died at that default long before the model's own cap:
 	// glm-5.3-flash allows 65536 output tokens (max_output_length in
 	// api.darkbloom.dev/v1/models) and honours the client's max_tokens
-	// exactly. The openrouter entries stay uncapped: there the preset's
-	// own config governs the request.
+	// exactly. The openrouter entries stay uncapped: there the preset's own
+	// config governs the request.
 	maxOutputTokens = 65536
 
-	dbproxyProvider = "dbproxy"
-	dbproxyBaseURL  = "http://127.0.0.1:8787/v1"
-	openrouterBase  = "https://openrouter.ai/api/v1"
-	completionsAPI  = "openai-completions"
-	// apiKeyEnv is an environment interpolation, never a secret value: pi
-	// resolves it from the client's own environment at request time.
-	apiKeyEnv = "$OPENROUTER_API_KEY" //nolint:gosec // G101: env-var reference, not a credential
+	openrouterProvider = "openrouter"
+	darkbloomProvider  = "darkbloom"
+	openrouterBase     = "https://openrouter.ai/api/v1"
+	darkbloomBase      = "https://api.darkbloom.dev/v1"
+	completionsAPI     = "openai-completions"
+	// The apiKey values are environment interpolations, never secret values:
+	// pi resolves them from the client's own environment at request time.
+	openrouterKeyEnv = "$OPENROUTER_API_KEY"
+	darkbloomKeyEnv  = "$DARKBLOOM_API_KEY"
 
 	modelsFile   = "models.json"
 	settingsFile = "settings.json"
@@ -105,14 +111,27 @@ type Result struct {
 	Changed []string
 }
 
-// Pick is one managed slug's surface decision.
-type Pick struct {
-	Slug string
-	// Model is the override value: "dbproxy/@preset/<slug>" or
-	// "openrouter/@preset/<slug>".
-	Model string
-	// Cost is the emitted cost object (USD per Mtok per rate).
-	Cost map[string]any
+// slot is one managed slug's models.json entry on one provider.
+type slot struct {
+	// id is what pi requests on that provider: "@preset/<slug>" on
+	// openrouter, the real Darkbloom model id on darkbloom.
+	id   string
+	cost map[string]any
+}
+
+// ok reports whether the provider's selection has a pinnable row for the
+// slot.
+func (s slot) ok() bool { return s.id != "" }
+
+// pick is one managed slug: its entry on each provider and the explicit
+// provider choice for the agent override.
+type pick struct {
+	slug string
+	or   slot // openrouter entry, "@preset/<slug>"
+	db   slot // darkbloom entry, real Darkbloom model id
+	// provider is the override side: openrouterProvider or
+	// darkbloomProvider. model is the fully-qualified "provider/id".
+	provider, model string
 }
 
 // Emit renders and writes both files under dir, the pi agent dir
@@ -135,7 +154,7 @@ func Overrides(res pipeline.Result) map[string]string {
 	out := make(map[string]string, len(agentFor))
 	for agent, slug := range agentFor {
 		if p, ok := ps[slug]; ok {
-			out[agent] = p.Model
+			out[agent] = p.model
 		}
 	}
 	return out
@@ -164,36 +183,37 @@ func emit(dir string, res pipeline.Result, apply bool) (Result, error) {
 	return out, nil
 }
 
-// picks applies the surface rule per managed slug: use dbproxy when its top
-// pinnable row is cheaper than OpenRouter's. If only one side has a pinnable
-// row, use that side; ties prefer OpenRouter. A slug with no pinnable rows is
-// dropped.
-func picks(res pipeline.Result) map[string]Pick {
+// picks applies the explicit provider choice per managed slug: the cheaper
+// top pinnable row wins, ties prefer OpenRouter. A side without a pinnable
+// row loses; a slug with no pinnable rows on either side is dropped. Both
+// entries are still carried when both sides have a row, so models.json stays
+// fully populated on each provider.
+func picks(res pipeline.Result) map[string]pick {
 	slugs := preset.ManagedSlugs()
-	ps := make(map[string]Pick, len(slugs))
+	ps := make(map[string]pick, len(slugs))
 	for _, slug := range slugs {
 		sector := orSector[slug]
-		or, hasOR := topPresetRow(res.OpenRouter, sector)
-		db, hasDB := topPresetRow(res.Direct, sector)
-		var viaDB bool
-		var row rank.Row
+		orRow, hasOR := topPresetRow(res.OpenRouter, sector)
+		dbRow, hasDB := topPresetRow(res.Direct, sector)
+		p := pick{slug: slug}
+		if hasOR {
+			p.or = slot{id: presetPrefix + slug, cost: costFromRow(orRow)}
+		}
+		if hasDB {
+			// The direct row's endpoint is the db:<real Darkbloom id> tag.
+			if id, ok := discounts.DirectID(dbRow.Endpoint); ok {
+				p.db = slot{id: id, cost: costFromRow(dbRow)}
+			}
+		}
 		switch {
-		case hasDB && (!hasOR || db.Price < or.Price):
-			viaDB, row = true, db
-		case hasOR:
-			row = or
+		case p.db.ok() && (!p.or.ok() || dbRow.Price < orRow.Price):
+			p.provider, p.model = darkbloomProvider, darkbloomProvider+"/"+p.db.id
+		case p.or.ok():
+			p.provider, p.model = openrouterProvider, openrouterProvider+"/"+p.or.id
 		default:
 			continue
 		}
-		surface := "openrouter"
-		if viaDB {
-			surface = dbproxyProvider
-		}
-		ps[slug] = Pick{
-			Slug:  slug,
-			Model: surface + "/" + presetPrefix + slug,
-			Cost:  costFromRow(row),
-		}
+		ps[slug] = p
 	}
 	return ps
 }
@@ -222,29 +242,37 @@ func costFromRow(row rank.Row) map[string]any {
 	return map[string]any{"input": p, "output": p, "cacheRead": p, "cacheWrite": p}
 }
 
-// modelEntry is one generated models.json model entry for the slug.
-func modelEntry(p Pick) map[string]any {
+// modelEntry is one generated models.json entry for the slot on provider.
+func modelEntry(p pick, provider string) map[string]any {
+	s := p.or
+	if provider == darkbloomProvider {
+		s = p.db
+	}
 	cw := defaultContextWindow
-	if p.Slug == "admech-code-oracle" {
+	if p.slug == "admech-code-oracle" {
 		cw = oracleContextWindow
 	}
 	entry := map[string]any{
-		"id":            presetPrefix + p.Slug,
+		"id":            s.id,
 		"managedBy":     managedBy,
 		"contextWindow": cw,
-		"cost":          p.Cost,
+		"cost":          s.cost,
 	}
-	if reasoningSlugs[p.Slug] {
+	if reasoningSlugs[p.slug] {
 		entry["reasoning"] = true
+	}
+	if provider == darkbloomProvider {
+		entry["maxTokens"] = maxOutputTokens
 	}
 	return entry
 }
 
-// emitModels merge-writes models.json: the openrouter provider gains one
-// "@preset/<slug>" entry per pick and the loopback dbproxy provider the
-// same ids, replacing only previously managed entries and keeping every
-// other provider, entry and key.
-func emitModels(dir string, ps map[string]Pick, apply bool, out *Result) error {
+// emitModels merge-writes models.json: both provider blocks are emitted
+// (creating a missing one with the fields pi needs), the openrouter provider
+// gains one "@preset/<slug>" entry per OpenRouter pick and the darkbloom
+// provider one real-model-id entry per direct pick. Only managed entries are
+// replaced; every other provider, entry and key stays.
+func emitModels(dir string, ps map[string]pick, apply bool, out *Result) error {
 	path := filepath.Join(dir, modelsFile)
 	cur, err := readJSON(path)
 	if err != nil {
@@ -258,24 +286,26 @@ func emitModels(dir string, ps map[string]Pick, apply bool, out *Result) error {
 	if err != nil {
 		return err
 	}
-	// entriesBySlug keeps only the managed entries replaced this run; a
-	// slug with no pick today keeps its stale entry instead of losing it.
-	stale := managedEntries(providers)
+	if err := ensureProvider(providers, openrouterProvider, openrouterBase, openrouterKeyEnv); err != nil {
+		return err
+	}
+	if err := ensureProvider(providers, darkbloomProvider, darkbloomBase, darkbloomKeyEnv); err != nil {
+		return err
+	}
 	for _, slug := range preset.ManagedSlugs() {
 		p, ok := ps[slug]
 		if !ok {
 			continue
 		}
-		delete(stale, slug) // being regenerated below
-		setEntry(providers, "openrouter", modelEntry(p), false)
-		dbEntry := modelEntry(p)
-		dbEntry["maxTokens"] = maxOutputTokens
-		setEntry(providers, dbproxyProvider, dbEntry, true)
+		if p.or.ok() {
+			setEntry(providers, openrouterProvider, modelEntry(p, openrouterProvider))
+		}
+		if p.db.ok() {
+			setEntry(providers, darkbloomProvider, modelEntry(p, darkbloomProvider))
+		}
 	}
-	for _, entry := range stale {
-		setEntry(providers, "openrouter", entry, false)
-		setEntry(providers, dbproxyProvider, entry, true)
-	}
+	// Entries today's picks did not regenerate are never removed: an agent
+	// override left on the previous choice still resolves.
 	data, err := render(root)
 	if err != nil {
 		return fmt.Errorf("render %s: %w", modelsFile, err)
@@ -283,18 +313,22 @@ func emitModels(dir string, ps map[string]Pick, apply bool, out *Result) error {
 	return write(path, cur.raw, data, apply, out)
 }
 
-// setEntry adds or replaces the "@preset/<id>" entry in provider's models.
-// A missing provider block is created with the fields pi needs; an existing
-// block is never modified beyond its models list.
-func setEntry(providers map[string]any, provider string, entry map[string]any, loopback bool) {
-	prov, ok := providers[provider].(map[string]any)
-	if !ok {
-		prov = map[string]any{"baseUrl": openrouterBase, "api": completionsAPI, "apiKey": apiKeyEnv}
-		if loopback {
-			prov["baseUrl"], prov["managedBy"] = dbproxyBaseURL, managedBy
-		}
-		providers[provider] = prov
+// ensureProvider creates the provider block pi needs when absent; an
+// existing block is never modified beyond its models list.
+func ensureProvider(providers map[string]any, provider, base, keyEnv string) error {
+	switch v := providers[provider].(type) {
+	case nil:
+		providers[provider] = map[string]any{"baseUrl": base, "api": completionsAPI, "apiKey": keyEnv}
+	case map[string]any:
+	default:
+		return fmt.Errorf("providers.%s is not a JSON object (got %T)", provider, v)
 	}
+	return nil
+}
+
+// setEntry adds or replaces the entry with the same id in provider's models.
+func setEntry(providers map[string]any, provider string, entry map[string]any) {
+	prov, _ := providers[provider].(map[string]any) // ensureProvider created it
 	models, _ := prov["models"].([]any)
 	kept := models[:0:0]
 	for _, m := range models {
@@ -306,47 +340,22 @@ func setEntry(providers map[string]any, provider string, entry map[string]any, l
 	prov["models"] = append(kept, entry)
 }
 
-// managedEntries collects the managed "@preset/<slug>" entries currently in
-// both providers, keyed by slug, so slugs without a pick today survive.
-func managedEntries(providers map[string]any) map[string]map[string]any {
-	out := map[string]map[string]any{}
-	for _, provider := range []string{"openrouter", dbproxyProvider} {
-		prov, ok := providers[provider].(map[string]any)
-		if !ok {
-			continue
-		}
-		models, _ := prov["models"].([]any)
-		for _, m := range models {
-			em, ok := m.(map[string]any)
-			if !ok || em["managedBy"] != managedBy {
-				continue
-			}
-			id, _ := em["id"].(string)
-			if slug, ok := toSlug(id); ok {
-				out[slug] = em
-			}
-		}
-	}
-	return out
-}
-
-// toSlug is the slug of a managed "@preset/<slug>" id.
-func toSlug(id string) (string, bool) {
-	s, ok := strings.CutPrefix(id, presetPrefix)
-	if !ok || !slices.Contains(preset.ManagedSlugs(), s) {
-		return "", false
-	}
-	return s, true
+// rolePrompt is the slot's preset system prompt: applied server-side by the
+// OpenRouter preset, sent client-side on the Darkbloom route.
+func rolePrompt(slug string) (string, bool) {
+	system, _, ok := preset.Request(slug)
+	return system, ok
 }
 
 // emitSettings merge-writes settings.json's subagents section: each builtin
-// agent's agentOverrides entry gains (or replaces) its "model" field,
-// keeping every other key of the entry — thinking levels and the like —
-// and every other settings key. It also pins subagents.defaultModel and
-// subagents.defaultProvider to the worker's surface, so agents and callers
-// without an explicit model follow the same surface rule. pi-subagents
-// rejects unknown fields in override entries, so no marker is added here.
-func emitSettings(dir string, ps map[string]Pick, apply bool, out *Result) error {
+// agent's agentOverrides entry gains (or replaces) its "model" field and,
+// on the darkbloom route, its "systemPrompt", keeping every other key of the
+// entry — thinking levels and the like — and every other settings key. It
+// also pins subagents.defaultModel and subagents.defaultProvider to the
+// worker's explicit choice, so agents and callers without an explicit model
+// follow the same side. pi-subagents rejects unknown fields in override
+// entries, so no marker is added here.
+func emitSettings(dir string, ps map[string]pick, apply bool, out *Result) error {
 	path := filepath.Join(dir, settingsFile)
 	cur, err := readJSON(path)
 	if err != nil {
@@ -369,22 +378,35 @@ func emitSettings(dir string, ps map[string]Pick, apply bool, out *Result) error
 		if !ok {
 			continue
 		}
-		if entry, ok := overrides[agent].(map[string]any); ok {
-			entry["model"] = p.Model
-			continue
+		entry, ok := overrides[agent].(map[string]any)
+		if !ok {
+			entry = map[string]any{}
+			overrides[agent] = entry
 		}
-		overrides[agent] = map[string]any{"model": p.Model}
+		entry["model"] = p.model
+		prompt, hasPrompt := rolePrompt(slug)
+		switch {
+		case p.provider == darkbloomProvider:
+			// Darkbloom has no presets: the client sends the role prompt.
+			if !hasPrompt || prompt == "" {
+				return fmt.Errorf("%s: no role prompt for darkbloom slot %s", settingsFile, slug)
+			}
+			entry["systemPrompt"] = prompt
+		case hasPrompt && entry["systemPrompt"] == prompt:
+			// This package wrote that prompt while the slot was routed to
+			// darkbloom; the preset applies it server-side now. A different
+			// (user) prompt is left alone.
+			delete(entry, "systemPrompt")
+		}
 	}
-	// The default follows the worker's slug through the same surface rule:
-	// an agent or caller without an explicit model inherits today's surface
-	// rather than a hand-pinned one. defaultProvider mirrors the provider
-	// part so bare model ids resolve onto the same surface. With no worker
-	// pick the keys are left exactly as the user set them.
+	// The default follows the worker's slot through the same choice: an
+	// agent or caller without an explicit model inherits today's side rather
+	// than a hand-pinned one. defaultProvider mirrors the provider part so
+	// bare model ids resolve onto the same side. With no worker pick the
+	// keys are left exactly as the user set them.
 	if p, ok := ps[agentFor["worker"]]; ok {
-		if surface, _, found := strings.Cut(p.Model, "/"); found {
-			subagents["defaultProvider"] = surface
-		}
-		subagents["defaultModel"] = p.Model
+		subagents["defaultProvider"] = p.provider
+		subagents["defaultModel"] = p.model
 	}
 	data, err := render(root)
 	if err != nil {

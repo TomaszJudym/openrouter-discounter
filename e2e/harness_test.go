@@ -21,7 +21,6 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -356,14 +355,30 @@ func (s *scenario) readJSON(name string) map[string]any {
 	return v
 }
 
-// agentOverride is settings.subagents.agentOverrides[agent].model.
-func (s *scenario) agentOverride(agent string) string {
+// configText is an emitted agent-dir file's raw text.
+func (s *scenario) configText(name string) string {
+	s.t.Helper()
+	b, err := os.ReadFile(filepath.Join(s.agentDir, name)) //nolint:gosec // G304: path under t.TempDir
+	if err != nil {
+		s.t.Fatalf("read %s: %v", name, err)
+	}
+	return string(b)
+}
+
+// agentOverrideEntry is settings.subagents.agentOverrides[agent].
+func (s *scenario) agentOverrideEntry(agent string) map[string]any {
 	s.t.Helper()
 	settings := s.readJSON("settings.json")
 	subagents, _ := settings["subagents"].(map[string]any)
 	overrides, _ := subagents["agentOverrides"].(map[string]any)
 	entry, _ := overrides[agent].(map[string]any)
-	model, _ := entry["model"].(string)
+	return entry
+}
+
+// agentOverride is settings.subagents.agentOverrides[agent].model.
+func (s *scenario) agentOverride(agent string) string {
+	s.t.Helper()
+	model, _ := s.agentOverrideEntry(agent)["model"].(string)
 	return model
 }
 
@@ -390,26 +405,6 @@ func (s *scenario) providerModelIDs(name string) []string {
 		ids = append(ids, id)
 	}
 	return ids
-}
-
-// directSurface names the provider carrying the Darkbloom picks: the
-// models.json provider other than openrouter that lists the managed preset
-// ids. Its emitted name is piconfig's business; the suite only needs to know
-// which surface the config selected.
-func (s *scenario) directSurface() string {
-	s.t.Helper()
-	models := s.readJSON("models.json")
-	providers, _ := models["providers"].(map[string]any)
-	for name := range providers {
-		if name == "openrouter" {
-			continue
-		}
-		if slices.Contains(s.providerModelIDs(name), presetOracle) {
-			return name
-		}
-	}
-	s.t.Fatalf("models.json has no second provider carrying %s", presetOracle)
-	return ""
 }
 
 // patchForPi makes the emitted agent dir runnable against the OpenRouter

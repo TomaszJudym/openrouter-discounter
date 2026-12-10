@@ -192,8 +192,9 @@ then exits the run nonzero, so the CI job goes red. A missing
 
 Five presets carry one [Hermes Agent](https://github.com/NousResearch/hermes-agent)
 task slot each. Hermes points at them once and follows the daily update with
-no local cron. The main (talking) model is not managed here; point
-`model.default` at any other preset. None of the task slots talks to the
+no local cron. The main (talking) model is not managed here: point
+`model.default` at another preset (variant (a) below) or at a Darkbloom model
+id (variant (b) below). None of the task slots talks to the
 user, so the presets send no prompt and summaries, titles, verdicts and
 skill files stay unstyled. No verbosity and no sampling overrides (tool
 calls need default temperature). The 3 listed models double as OpenRouter
@@ -232,10 +233,16 @@ advance and priced over the 4 h Horizon.
 `~/.hermes/config.yaml`:
 
 ```yaml
-model:
+providers:
+  darkbloom:
+    api: https://api.darkbloom.dev/v1
+    key_env: DARKBLOOM_API_KEY   # read from the environment, never inline
+
+model:                            # variant (a): the OpenRouter preset route
   provider: openrouter
-  default: "@preset/<your main preset>"
-  context_length: 256000   # preset names defeat auto-detection
+  default: "@preset/strongest-discount-half-light"
+  context_length: 256000          # preset names defeat auto-detection
+
 delegation:
   provider: openrouter
   model: "@preset/hermes-delegate"
@@ -248,7 +255,32 @@ auxiliary:
   session_search:    { provider: openrouter, model: "@preset/hermes-light" }
   approval:          { provider: openrouter, model: "@preset/hermes-light" }
   goal_judge:        { provider: openrouter, model: "@preset/hermes-light" }
+
+# variant (b): the same persona slot over Darkbloom — real model id, no preset
+# model:
+#   provider: "custom:darkbloom"
+#   default: "<real darkbloom id>"
+#   context_length: 256000
 ```
+
+The persona slot has two mutually exclusive variants:
+
+- **(a) OpenRouter preset** — `provider: openrouter`, `default:
+  "@preset/strongest-discount-…"`. OpenRouter injects the preset's system
+  prompt server-side and adds it in front of Hermes' own system prompt (it
+  does not replace it), so do not also put the persona in `SOUL.md` or
+  `agent.system_prompt`: it would be sent twice.
+- **(b) Darkbloom direct** — `provider: "custom:darkbloom"`, `default:
+  "<real darkbloom id>"`. Darkbloom has no presets, so the client must send
+  the persona: put it in `SOUL.md` (preferred — slot #1 of Hermes' system
+  prompt, and not skipped when a personality overlay is selected) or in
+  `agent.system_prompt`.
+
+Hermes has no per-slot prompt switch: `agent.system_prompt` and `SOUL.md`
+are global and are sent on the OpenRouter route too, duplicating the preset
+persona. The two variants are therefore mutually exclusive, chosen by
+editing `config.yaml`. The `hermes-*` task slots above send no prompt and
+stay on `@preset/<slug>` under the built-in `openrouter` provider.
 
 ## Darkbloom
 
@@ -316,20 +348,76 @@ go run ./cmd/pipresets             # write models.json and settings.json
 A failing emit exits the tracker nonzero (joined with any preset failure)
 but never costs the report: it runs after the Telegram send.
 
-For each managed slug the emit adds an `openrouter` entry carrying the preset
-id `@preset/<slug>` and a `darkbloom` entry carrying the real Darkbloom model
-id, each with the cost derived from the selected row, then sets
-`subagents.agentOverrides` per builtin pi-subagents agent to the cheaper
-side's entry: `<provider>/@preset/<slug>` for OpenRouter, the bare Darkbloom
-id for the direct side. Ties prefer OpenRouter, and if only one side has a
-pinnable row that side is used; one provider per agent, never a fallback.
-pi is limited to the `admech*` presets. It also pins
+`models.json` gets exactly two explicit providers, each entry carrying the
+cost of that side's selected row (`<real darkbloom id>` is whichever build
+the day's direct pick chose):
+
+```json
+{
+  "providers": {
+    "openrouter": {
+      "api": "openai-completions",
+      "apiKey": "$OPENROUTER_API_KEY",
+      "baseUrl": "https://openrouter.ai/api/v1",
+      "models": [
+        { "id": "@preset/admech-code", "managedBy": "openrouter-discounter",
+          "contextWindow": 262144,
+          "cost": { "input": 0.0307, "output": 0.0307, "cacheRead": 0.0307, "cacheWrite": 0.0307 } },
+        { "id": "@preset/admech-code-oracle", "managedBy": "openrouter-discounter",
+          "contextWindow": 1050000, "reasoning": true,
+          "cost": { "input": 0.0465, "output": 0.0465, "cacheRead": 0.0465, "cacheWrite": 0.0465 } }
+      ]
+    },
+    "darkbloom": {
+      "api": "openai-completions",
+      "apiKey": "$DARKBLOOM_API_KEY",
+      "baseUrl": "https://api.darkbloom.dev/v1",
+      "models": [
+        { "id": "<real darkbloom id>", "managedBy": "openrouter-discounter",
+          "contextWindow": 262144, "maxTokens": 65536,
+          "cost": { "input": 0.02, "output": 0.02, "cacheRead": 0.02, "cacheWrite": 0.02 } }
+      ]
+    }
+  }
+}
+```
+
+`settings.json` gets one fully-qualified model per builtin pi-subagents agent
+— the cheaper top pinnable row across the two sides, ties and single-side
+slots to OpenRouter — and the role prompt exactly where the client must send
+it:
+
+```json
+{
+  "subagents": {
+    "defaultModel": "openrouter/@preset/admech-code",
+    "defaultProvider": "openrouter",
+    "agentOverrides": {
+      "worker": {
+        "model": "openrouter/@preset/admech-code"
+      },
+      "oracle": {
+        "model": "darkbloom/<real darkbloom id>",
+        "systemPrompt": "You are the oracle role in the admech-code pipeline: …"
+      }
+    }
+  }
+}
+```
+
+An OpenRouter-routed agent carries no `systemPrompt`: the preset applies the
+role prompt server-side, and a client copy would duplicate it. A
+Darkbloom-routed agent carries it, because Darkbloom has no presets to send
+it. That side is chosen at emit time from that day's prices — a default, not
+a lock: edit an agent's `model` in `settings.json` to pin your own, and the
+next emit overwrites it with its own choice. One provider per agent, never a
+fallback; pi is limited to the `admech*` presets. The emit also pins
 `subagents.defaultModel` and `subagents.defaultProvider` to the worker's
-surface, so agents and callers without an explicit model follow the same
-rule; with no worker pick those two keys are left untouched. Merge-writes
-keep unmanaged keys, files are written atomically and skipped when their
-content is unchanged, and no secret is written: the emitted key is the
-`$OPENROUTER_API_KEY` environment interpolation.
+slot, so agents and callers without an explicit model follow the same side;
+with no worker pick those two keys are left untouched. Merge-writes keep
+unmanaged keys, files are written atomically and skipped when their content
+is unchanged, and no secret is written: both keys are `$NAME` environment
+interpolations.
 
 Managed slugs (`internal/preset.ManagedSlugs`) — the only slugs the emit
 ever writes or points an agent at:

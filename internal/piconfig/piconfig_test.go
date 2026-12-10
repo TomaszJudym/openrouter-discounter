@@ -13,11 +13,39 @@ import (
 	"github.com/tomaszjudym/openrouter-discounter/internal/rank"
 )
 
-// sector builds one ranked sector with a single winner row.
+// managedSectors are the rank sectors behind preset.ManagedSlugs, in slug
+// order: the worker's code sector first, then the seven admech-code roles.
+var managedSectors = []string{
+	"code",
+	"admech-code-oracle",
+	"admech-code-reviewer",
+	"admech-code-researcher",
+	"admech-code-auditor",
+	"admech-code-delegate",
+	"admech-code-scout",
+	"admech-code-vision",
+}
+
+// sector builds one ranked sector with a single winner row served by an
+// OpenRouter endpoint.
 func sector(name string, price float64) rank.SectorResult {
 	return rank.SectorResult{
 		Sector: rank.Sector(name),
 		Rows:   []rank.Row{{ModelID: "vendor/model-" + name, Endpoint: "prov/tag", Price: price, Was: price * 2, Pct: -50, Scored: true}},
+	}
+}
+
+// darkID is the real Darkbloom model id the direct side serves for sector.
+func darkID(sectorName string) string {
+	return "orion-" + strings.TrimPrefix(sectorName, "admech-code-")
+}
+
+// directSector is sector's Darkbloom-direct row: the direct endpoint tag
+// carries the real Darkbloom model id, as discounts.Direct builds it.
+func directSector(name string, price float64) rank.SectorResult {
+	return rank.SectorResult{
+		Sector: rank.Sector(name),
+		Rows:   []rank.Row{{ModelID: "vendor/model-" + name, Endpoint: "db:" + darkID(name), Price: price, Was: price * 2, Pct: -50, Scored: true}},
 	}
 }
 
@@ -27,7 +55,18 @@ func sector(name string, price float64) rank.SectorResult {
 func fixture(orPrice, dbPrice float64) pipeline.Result {
 	res := pipeline.Result{OpenRouter: []rank.SectorResult{sector("code", orPrice)}}
 	if dbPrice >= 0 {
-		res.Direct = []rank.SectorResult{sector("code", dbPrice)}
+		res.Direct = []rank.SectorResult{directSector("code", dbPrice)}
+	}
+	return res
+}
+
+// fullFixture is fixture for every managed sector, so both providers carry
+// one entry per slot.
+func fullFixture(orPrice, dbPrice float64) pipeline.Result {
+	var res pipeline.Result
+	for _, name := range managedSectors {
+		res.OpenRouter = append(res.OpenRouter, sector(name, orPrice))
+		res.Direct = append(res.Direct, directSector(name, dbPrice))
 	}
 	return res
 }
@@ -72,9 +111,26 @@ func modelIDs(t *testing.T, obj map[string]any, provider string) []string {
 	return out
 }
 
+// overrideEntry is settings.json's subagents.agentOverrides[agent].
+func overrideEntry(t *testing.T, dir, agent string) map[string]any {
+	t.Helper()
+	settings := readConfig(t, filepath.Join(dir, settingsFile))
+	overrides, _ := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)
+	entry, _ := overrides[agent].(map[string]any)
+	return entry
+}
+
+// overrideModel is settings.json's subagents.agentOverrides[agent].model.
+func overrideModel(t *testing.T, dir, agent string) string {
+	t.Helper()
+	entry := overrideEntry(t, dir, agent)
+	model, _ := entry["model"].(string)
+	return model
+}
+
 // TestMergePreservesUserKeys checks that one Emit leaves every pre-existing
-// user key — unrelated models.json entries, settings keys and the thinking
-// levels inside override entries — exactly as it found them.
+// user key — unrelated providers, models.json entries, settings keys and the
+// thinking levels inside override entries — exactly as it found them.
 func TestMergePreservesUserKeys(t *testing.T) {
 	dir := t.TempDir()
 	writeJSON(t, filepath.Join(dir, modelsFile), `{
@@ -87,6 +143,10 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	        {"id": "user/favourite", "contextWindow": 400000},
 	        {"id": "@preset/admech-code", "contextWindow": 262144, "managedBy": "openrouter-discounter"}
 	      ]
+	    },
+	    "local": {
+	      "baseUrl": "http://127.0.0.1:11434/v1",
+	      "models": [{"id": "user/local"}]
 	    }
 	  }
 	}`)
@@ -105,16 +165,34 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	if _, err := Emit(dir, fixture(0.4, -1)); err != nil {
 		t.Fatal(err)
 	}
+	checkUserModels(t, dir)
+	checkUserSettings(t, dir)
+}
 
+// checkUserModels asserts the pre-existing models.json keys survive an emit.
+func checkUserModels(t *testing.T, dir string) {
+	t.Helper()
 	models := readConfig(t, filepath.Join(dir, modelsFile))
-	if ids := modelIDs(t, models, "openrouter"); len(ids) != 2 || ids[0] != "user/favourite" {
+	if ids := modelIDs(t, models, openrouterProvider); len(ids) != 2 || ids[0] != "user/favourite" || ids[1] != "@preset/admech-code" {
 		t.Fatalf("user model entry lost or reordered wrongly: %v", ids)
 	}
-	prov := models["providers"].(map[string]any)["openrouter"].(map[string]any)
+	prov := models["providers"].(map[string]any)[openrouterProvider].(map[string]any)
 	if got, _ := prov["apiKey"].(string); got != "$OPENROUTER_API_KEY" {
 		t.Fatalf("openrouter apiKey clobbered: %q", got)
 	}
+	local := models["providers"].(map[string]any)["local"].(map[string]any)
+	if got, _ := local["baseUrl"].(string); got != "http://127.0.0.1:11434/v1" {
+		t.Fatalf("unmanaged provider clobbered: %v", local)
+	}
+	db := models["providers"].(map[string]any)[darkbloomProvider].(map[string]any)
+	if got, _ := db["baseUrl"].(string); got != darkbloomBase {
+		t.Fatalf("darkbloom provider not emitted with its base URL: %v", db)
+	}
+}
 
+// checkUserSettings asserts the pre-existing settings.json keys survive.
+func checkUserSettings(t *testing.T, dir string) {
+	t.Helper()
 	settings := readConfig(t, filepath.Join(dir, settingsFile))
 	if got, _ := settings["theme"].(string); got != "dark" {
 		t.Fatalf("theme key lost: %v", settings)
@@ -124,10 +202,10 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	}
 	sub := settings["subagents"].(map[string]any)
 	if got, _ := sub["defaultModel"].(string); got != "openrouter/@preset/admech-code" {
-		t.Fatalf("subagents.defaultModel not repointed to the worker surface: %q", got)
+		t.Fatalf("subagents.defaultModel not repointed to the worker slot: %q", got)
 	}
-	if got, _ := sub["defaultProvider"].(string); got != "openrouter" {
-		t.Fatalf("subagents.defaultProvider = %q, want the worker surface", got)
+	if got, _ := sub["defaultProvider"].(string); got != openrouterProvider {
+		t.Fatalf("subagents.defaultProvider = %q, want %q", got, openrouterProvider)
 	}
 	worker := sub["agentOverrides"].(map[string]any)["worker"].(map[string]any)
 	if got, _ := worker["model"].(string); got != "openrouter/@preset/admech-code" {
@@ -142,55 +220,125 @@ func TestMergePreservesUserKeys(t *testing.T) {
 	}
 }
 
-// TestSurfaceRuleDarkbloomRow chooses the cheaper top pinnable row, preferring
-// OpenRouter on a tie.
-func TestSurfaceRuleDarkbloomRow(t *testing.T) {
+// TestExplicitProviderChoice picks the cheaper top pinnable row, preferring
+// OpenRouter on a tie, and still populates both providers' models.json.
+func TestExplicitProviderChoice(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
 		orPrice, dbPrice float64
-		wantSurface      string
+		wantProvider     string
+		wantModel        string
 		wantCost         float64
 	}{
-		{"db cheaper", 0.5, 0.3, "dbproxy", 0.3},
-		{"tie", 0.5, 0.5, "openrouter", 0.5},
-		{"db dearer", 0.3, 0.5, "openrouter", 0.3},
+		{"db cheaper", 0.5, 0.3, darkbloomProvider, "darkbloom/orion-code", 0.3},
+		{"tie", 0.5, 0.5, openrouterProvider, "openrouter/@preset/admech-code", 0.5},
+		{"db dearer", 0.3, 0.5, openrouterProvider, "openrouter/@preset/admech-code", 0.3},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir := t.TempDir()
 			if _, err := Emit(dir, fixture(tc.orPrice, tc.dbPrice)); err != nil {
 				t.Fatal(err)
 			}
-			settings := readConfig(t, filepath.Join(dir, settingsFile))
-			got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
-			want := tc.wantSurface + "/@preset/admech-code"
-			if got != want {
-				t.Fatalf("worker override = %q, want %q", got, want)
+			entry := overrideEntry(t, dir, "worker")
+			if got, _ := entry["model"].(string); got != tc.wantModel {
+				t.Fatalf("worker override = %q, want %q", got, tc.wantModel)
 			}
-			sub := settings["subagents"].(map[string]any)
-			if got, _ := sub["defaultModel"].(string); got != want {
-				t.Fatalf("subagents.defaultModel = %q, want the worker surface", got)
+			sub := readConfig(t, filepath.Join(dir, settingsFile))["subagents"].(map[string]any)
+			if got, _ := sub["defaultModel"].(string); got != tc.wantModel {
+				t.Fatalf("subagents.defaultModel = %q, want the worker slot", got)
 			}
-			if got, _ := sub["defaultProvider"].(string); got != tc.wantSurface {
-				t.Fatalf("subagents.defaultProvider = %q, want %s", got, tc.wantSurface)
+			if got, _ := sub["defaultProvider"].(string); got != tc.wantProvider {
+				t.Fatalf("subagents.defaultProvider = %q, want %s", got, tc.wantProvider)
 			}
 			models := readConfig(t, filepath.Join(dir, modelsFile))
-			entry := findEntry(t, models, "openrouter", "@preset/admech-code")
-			cost, _ := entry["cost"].(map[string]any)
-			if got := cost["input"].(float64); got != tc.wantCost {
-				t.Fatalf("cost.input = %v, want the selected row's %v", got, tc.wantCost)
+			// Both sides stay fully populated regardless of the choice.
+			or := findEntry(t, models, openrouterProvider, "@preset/admech-code")
+			if got := costInput(t, or); got != tc.orPrice {
+				t.Fatalf("openrouter cost.input = %v, want the OpenRouter row's %v", got, tc.orPrice)
 			}
-			if ids := modelIDs(t, models, "dbproxy"); !contains(ids, "@preset/admech-code") {
-				t.Fatalf("dbproxy provider missing the preset id: %v", ids)
+			db := findEntry(t, models, darkbloomProvider, "orion-code")
+			if got := costInput(t, db); got != tc.dbPrice {
+				t.Fatalf("darkbloom cost.input = %v, want the direct row's %v", got, tc.dbPrice)
 			}
 		})
 	}
 }
 
-// TestUnscoredDirectRowDoesNotSelectDBProxy checks piconfig uses the same
-// scored, pinnable rows as the preset route rather than a price-only sector row.
-func TestUnscoredDirectRowDoesNotSelectDBProxy(t *testing.T) {
+// TestDarkbloomMaxTokensOnly checks the 65536 cap is darkbloom-side-only:
+// the OpenRouter preset's own config governs its requests.
+func TestDarkbloomMaxTokensOnly(t *testing.T) {
 	dir := t.TempDir()
-	direct := sector("code", 0.1)
+	if _, err := Emit(dir, fullFixture(0.4, 0.3)); err != nil {
+		t.Fatal(err)
+	}
+	models := readConfig(t, filepath.Join(dir, modelsFile))
+	for _, slug := range preset.ManagedSlugs() {
+		if _, ok := findEntry(t, models, openrouterProvider, "@preset/"+slug)["maxTokens"]; ok {
+			t.Fatalf("@preset/%s openrouter entry must not set maxTokens", slug)
+		}
+	}
+	for _, name := range managedSectors {
+		entry := findEntry(t, models, darkbloomProvider, darkID(name))
+		if got, _ := entry["maxTokens"].(float64); got != maxOutputTokens {
+			t.Fatalf("%s darkbloom maxTokens = %v, want %d", name, got, maxOutputTokens)
+		}
+	}
+}
+
+// TestSystemPromptOnlyOnDarkbloomRoute checks the role prompt rides in the
+// agent override only where the client must send it: Darkbloom has no
+// presets, so the OpenRouter route omits it and the preset applies it
+// server-side.
+func TestSystemPromptOnlyOnDarkbloomRoute(t *testing.T) {
+	want, ok := rolePrompt("admech-code")
+	if !ok || want == "" {
+		t.Fatal("no role prompt for admech-code")
+	}
+
+	dbDir := t.TempDir()
+	if _, err := Emit(dbDir, fixture(0.4, 0.3)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := overrideEntry(t, dbDir, "worker")["systemPrompt"].(string); got != want {
+		t.Fatalf("darkbloom-routed worker systemPrompt = %q, want the slot's role prompt", got)
+	}
+
+	orDir := t.TempDir()
+	if _, err := Emit(orDir, fixture(0.3, 0.4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := overrideEntry(t, orDir, "worker")["systemPrompt"]; ok {
+		t.Fatal("openrouter-routed worker must not carry systemPrompt: the preset applies it")
+	}
+
+	// Switching a slot from darkbloom back to openrouter drops the prompt
+	// this package wrote for the darkbloom route.
+	if _, err := Emit(orDir, fixture(0.4, 0.3)); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := Emit(orDir, fixture(0.3, 0.4)); err != nil {
+		t.Fatal(err)
+	}
+	if _, ok := overrideEntry(t, orDir, "worker")["systemPrompt"]; ok {
+		t.Fatal("stale darkbloom prompt kept after the slot moved to openrouter")
+	}
+
+	// A prompt the user wrote themselves is not ours to delete.
+	userDir := t.TempDir()
+	writeJSON(t, filepath.Join(userDir, settingsFile), `{"subagents":{"agentOverrides":{"worker":{"systemPrompt":"my own prompt"}}}}`)
+	if _, err := Emit(userDir, fixture(0.3, 0.4)); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := overrideEntry(t, userDir, "worker")["systemPrompt"].(string); got != "my own prompt" {
+		t.Fatalf("user systemPrompt clobbered: %q", got)
+	}
+}
+
+// TestUnscoredDirectRowLoses checks piconfig uses the same scored, pinnable
+// rows as the preset route rather than a price-only sector row.
+func TestUnscoredDirectRowLoses(t *testing.T) {
+	dir := t.TempDir()
+	direct := directSector("code", 0.1)
 	direct.Rows[0].Scored = false
 	res := pipeline.Result{
 		OpenRouter: []rank.SectorResult{sector("code", 0.4)},
@@ -199,33 +347,63 @@ func TestUnscoredDirectRowDoesNotSelectDBProxy(t *testing.T) {
 	if _, err := Emit(dir, res); err != nil {
 		t.Fatal(err)
 	}
-	settings := readConfig(t, filepath.Join(dir, settingsFile))
-	got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
-	if want := "openrouter/@preset/admech-code"; got != want {
+	if got, want := overrideModel(t, dir, "worker"), "openrouter/@preset/admech-code"; got != want {
 		t.Fatalf("worker override = %q, want %q", got, want)
 	}
 	models := readConfig(t, filepath.Join(dir, modelsFile))
-	entry := findEntry(t, models, "openrouter", "@preset/admech-code")
-	cost, _ := entry["cost"].(map[string]any)
-	if got, want := cost["input"].(float64), 0.4; got != want {
-		t.Fatalf("cost.input = %v, want the pinnable OpenRouter row's %v", got, want)
+	if ids := modelIDs(t, models, darkbloomProvider); len(ids) != 0 {
+		t.Fatalf("unscored direct row produced a darkbloom entry: %v", ids)
 	}
 }
 
-// TestSurfaceRuleNoDarkbloomRow checks openrouter wins when the direct side
-// has no row for the sector (no key, failed fetch, sector absent).
-func TestSurfaceRuleNoDarkbloomRow(t *testing.T) {
+// TestNoDarkbloomRowLoses checks openrouter wins when the direct side has no
+// row for the sector (no key, failed fetch, sector absent), while the
+// darkbloom provider block is still emitted.
+func TestNoDarkbloomRowLoses(t *testing.T) {
 	dir := t.TempDir()
 	if _, err := Emit(dir, fixture(0.4, -1)); err != nil {
 		t.Fatal(err)
 	}
-	settings := readConfig(t, filepath.Join(dir, settingsFile))
-	got := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)["worker"].(map[string]any)["model"]
-	if want := "openrouter/@preset/admech-code"; got != want {
+	if got, want := overrideModel(t, dir, "worker"), "openrouter/@preset/admech-code"; got != want {
 		t.Fatalf("worker override = %q, want %q", got, want)
 	}
-	if got, _ := settings["subagents"].(map[string]any)["defaultProvider"].(string); got != "openrouter" {
-		t.Fatalf("subagents.defaultProvider = %q, want openrouter", got)
+	settings := readConfig(t, filepath.Join(dir, settingsFile))
+	if got, _ := settings["subagents"].(map[string]any)["defaultProvider"].(string); got != openrouterProvider {
+		t.Fatalf("subagents.defaultProvider = %q, want %s", got, openrouterProvider)
+	}
+	models := readConfig(t, filepath.Join(dir, modelsFile))
+	if ids := modelIDs(t, models, darkbloomProvider); len(ids) != 0 {
+		t.Fatalf("darkbloom entries without a direct pick: %v", ids)
+	}
+	if got, _ := models["providers"].(map[string]any)[darkbloomProvider].(map[string]any)["apiKey"].(string); got != darkbloomKeyEnv {
+		t.Fatalf("darkbloom apiKey = %q, want the $NAME interpolation", got)
+	}
+}
+
+// TestProvidersAlwaysEmitted checks models.json declares both explicit
+// providers even on a run with no picks: baseUrl and the environment key
+// interpolation are always there.
+func TestProvidersAlwaysEmitted(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Emit(dir, pipeline.Result{}); err != nil {
+		t.Fatal(err)
+	}
+	models := readConfig(t, filepath.Join(dir, modelsFile))
+	providers, _ := models["providers"].(map[string]any)
+	if len(providers) != 2 {
+		t.Fatalf("providers = %v, want exactly openrouter and darkbloom", providers)
+	}
+	for provider, base := range map[string]string{
+		openrouterProvider: openrouterBase,
+		darkbloomProvider:  darkbloomBase,
+	} {
+		prov := providers[provider].(map[string]any)
+		if got, _ := prov["baseUrl"].(string); got != base {
+			t.Fatalf("%s baseUrl = %q, want %q", provider, got, base)
+		}
+		if got, _ := prov["apiKey"].(string); got == "" || !strings.HasPrefix(got, "$") {
+			t.Fatalf("%s apiKey = %q, want the $NAME interpolation", provider, got)
+		}
 	}
 }
 
@@ -239,25 +417,21 @@ func TestNoPricedRowSkipsSlug(t *testing.T) {
 		t.Fatal(err)
 	}
 	models := readConfig(t, filepath.Join(dir, modelsFile))
-	if ids := modelIDs(t, models, "openrouter"); contains(ids, "@preset/admech-code-oracle") {
-		t.Fatalf("rowless slug emitted anyway: %v", ids)
-	}
-	if ids := modelIDs(t, models, "openrouter"); !contains(ids, "@preset/admech-code") {
+	if ids := modelIDs(t, models, openrouterProvider); !contains(ids, "@preset/admech-code") {
 		t.Fatalf("priced slug missing: %v", ids)
 	}
-	settings := readConfig(t, filepath.Join(dir, settingsFile))
-	over := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)
+	over := readConfig(t, filepath.Join(dir, settingsFile))["subagents"].(map[string]any)["agentOverrides"].(map[string]any)
 	if _, ok := over["oracle"]; ok {
 		t.Fatalf("override for a rowless slug emitted: %v", over["oracle"])
 	}
-	if got := over["worker"].(map[string]any)["model"]; got != "openrouter/@preset/admech-code" {
+	if got := overrideModel(t, dir, "worker"); got != "openrouter/@preset/admech-code" {
 		t.Fatalf("worker override = %v", got)
 	}
 }
 
 // TestNoRowsLeavesSubagentDefaults checks a run with no priced rows
 // anywhere leaves subagents.defaultModel and .defaultProvider alone
-// instead of pinning them to a surface with no model behind it.
+// instead of pinning them to a side with no model behind it.
 func TestNoRowsLeavesSubagentDefaults(t *testing.T) {
 	dir := t.TempDir()
 	writeJSON(t, filepath.Join(dir, settingsFile), `{"subagents":{"defaultModel":"darkbloom/gemma-4-26b"}}`)
@@ -275,76 +449,102 @@ func TestNoRowsLeavesSubagentDefaults(t *testing.T) {
 }
 
 // TestGeneratedEntryShape checks the managed marker, the oracle's larger
-// context window, and reasoning on the thinking roles.
+// context window, reasoning on the thinking roles, the real Darkbloom ids,
+// and that no non-admech preset leaks into either file.
 func TestGeneratedEntryShape(t *testing.T) {
 	dir := t.TempDir()
-	res := pipeline.Result{
-		OpenRouter: []rank.SectorResult{
-			sector("code", 0.4),
-			sector("admech-code-oracle", 0.9),
-			sector("admech-code-reviewer", 0.8),
-			sector("admech-code-researcher", 0.7),
-			sector("admech-code-auditor", 0.6),
-			sector("admech-code-delegate", 0.5),
-			sector("admech-code-scout", 0.2),
-			sector("admech-code-vision", 0.1),
-		},
-	}
+	res := fullFixture(0.4, 0.3)
+	// Non-managed presets are selected every run but must never be emitted.
+	res.OpenRouter = append(res.OpenRouter, sector("expensive-long", 0.1), sector("hermes-delegate", 0.1), sector("strongest-discount-half-light", 0.1))
 	if _, err := Emit(dir, res); err != nil {
 		t.Fatal(err)
 	}
 	models := readConfig(t, filepath.Join(dir, modelsFile))
 	checkShape(t, models)
-	checkDBProxyProvider(t, models)
 	checkNoSecrets(t, dir)
+	if ids := modelIDs(t, models, openrouterProvider); len(ids) != len(preset.ManagedSlugs()) {
+		t.Fatalf("openrouter entries = %v, want exactly the managed slugs", ids)
+	}
+	if ids := modelIDs(t, models, darkbloomProvider); len(ids) != len(preset.ManagedSlugs()) {
+		t.Fatalf("darkbloom entries = %v, want exactly the managed slots", ids)
+	}
+	over := readConfig(t, filepath.Join(dir, settingsFile))["subagents"].(map[string]any)["agentOverrides"].(map[string]any)
+	if len(over) != len(agentFor) {
+		t.Fatalf("agentOverrides = %v, want exactly the %d pi-subagents agents", over, len(agentFor))
+	}
+	for agent := range over {
+		if _, ok := agentFor[agent]; !ok {
+			t.Fatalf("override for a non-pi-subagents agent: %s", agent)
+		}
+	}
 }
 
-// checkShape asserts the openrouter entries' shape.
+// checkShape asserts both providers' entry shapes.
 func checkShape(t *testing.T, models map[string]any) {
 	t.Helper()
-	oracle := findEntry(t, models, "openrouter", "@preset/admech-code-oracle")
-	if got, _ := oracle["contextWindow"].(float64); got != 1050000 {
+	oracle := findEntry(t, models, openrouterProvider, "@preset/admech-code-oracle")
+	if got, _ := oracle["contextWindow"].(float64); got != oracleContextWindow {
 		t.Fatalf("oracle contextWindow = %v", got)
 	}
 	if got, _ := oracle["reasoning"].(bool); !got {
 		t.Fatal("oracle entry missing reasoning: true")
 	}
-	worker := findEntry(t, models, "openrouter", "@preset/admech-code")
-	if got, _ := worker["contextWindow"].(float64); got != 262144 {
+	worker := findEntry(t, models, openrouterProvider, "@preset/admech-code")
+	if got, _ := worker["contextWindow"].(float64); got != defaultContextWindow {
 		t.Fatalf("worker contextWindow = %v", got)
 	}
 	if _, ok := worker["reasoning"]; ok {
 		t.Fatal("worker entry must not claim reasoning")
 	}
-	if _, ok := worker["maxTokens"]; ok {
-		t.Fatal("worker openrouter entry must not set maxTokens: the preset's config governs there")
-	}
 	for _, slug := range preset.ManagedSlugs() {
-		entry := findEntry(t, models, "openrouter", "@preset/"+slug)
+		entry := findEntry(t, models, openrouterProvider, "@preset/"+slug)
 		if got, _ := entry["managedBy"].(string); got != managedBy {
-			t.Fatalf("%s entry missing managedBy marker: %v", slug, entry)
+			t.Fatalf("@preset/%s entry missing managedBy marker: %v", slug, entry)
+		}
+		if strings.HasPrefix(entry["id"].(string), "db:") {
+			t.Fatalf("@preset/%s openrouter id carries a direct tag", slug)
+		}
+	}
+	dbOracle := findEntry(t, models, darkbloomProvider, darkID("admech-code-oracle"))
+	if got, _ := dbOracle["contextWindow"].(float64); got != oracleContextWindow {
+		t.Fatalf("darkbloom oracle contextWindow = %v", got)
+	}
+	if got, _ := dbOracle["reasoning"].(bool); !got {
+		t.Fatal("darkbloom oracle entry missing reasoning: true")
+	}
+	for _, name := range managedSectors {
+		entry := findEntry(t, models, darkbloomProvider, darkID(name))
+		if got, _ := entry["managedBy"].(string); got != managedBy {
+			t.Fatalf("%s darkbloom entry missing managedBy marker: %v", name, entry)
+		}
+		if id, _ := entry["id"].(string); strings.HasPrefix(id, presetPrefix) {
+			t.Fatalf("darkbloom entry uses a preset id: %q", id)
 		}
 	}
 }
 
-// checkDBProxyProvider asserts the loopback provider block and its ids.
-func checkDBProxyProvider(t *testing.T, models map[string]any) {
-	t.Helper()
-	for _, slug := range preset.ManagedSlugs() {
-		if ids := modelIDs(t, models, "dbproxy"); !contains(ids, "@preset/"+slug) {
-			t.Fatalf("dbproxy provider missing @preset/%s: %v", slug, ids)
-		}
-		entry := findEntry(t, models, "dbproxy", "@preset/"+slug)
-		if got, _ := entry["maxTokens"].(float64); got != maxOutputTokens {
-			t.Fatalf("@preset/%s dbproxy maxTokens = %v, want %d", slug, got, maxOutputTokens)
-		}
+// TestEachAgentNamesOneProvider checks every override names one
+// fully-qualified model on one provider, with the preset id only on the
+// OpenRouter side and the real id only on Darkbloom.
+func TestEachAgentNamesOneProvider(t *testing.T) {
+	dir := t.TempDir()
+	if _, err := Emit(dir, fullFixture(0.4, 0.3)); err != nil {
+		t.Fatal(err)
 	}
-	dbp := models["providers"].(map[string]any)[dbproxyProvider].(map[string]any)
-	if got, _ := dbp["baseUrl"].(string); got != "http://127.0.0.1:8787/v1" {
-		t.Fatalf("dbproxy baseUrl = %q", got)
-	}
-	if got, _ := dbp["apiKey"].(string); got != "$OPENROUTER_API_KEY" {
-		t.Fatalf("dbproxy apiKey must be the $NAME interpolation, got %q", got)
+	for agent, slug := range agentFor {
+		got := overrideModel(t, dir, agent)
+		switch {
+		case strings.HasPrefix(got, darkbloomProvider+"/"):
+			if want := darkbloomProvider + "/" + darkID(orSector[slug]); got != want {
+				t.Fatalf("%s override = %q, want %q", agent, got, want)
+			}
+		case strings.HasPrefix(got, openrouterProvider+"/"):
+			if want := openrouterProvider + "/" + presetPrefix + slug; got != want {
+				t.Fatalf("%s override = %q, want %q", agent, got, want)
+			}
+		default:
+			t.Fatalf("%s override %q names no explicit provider", agent, got)
+		}
 	}
 }
 
@@ -359,6 +559,26 @@ func checkNoSecrets(t *testing.T, dir string) {
 		if strings.Contains(string(raw), "sk-or-") || strings.Contains(string(raw), "db-") {
 			t.Fatalf("%s carries a literal secret: %s", name, raw)
 		}
+	}
+}
+
+// TestUnpickedEntriesSurvive checks a managed entry today's picks did not
+// regenerate survives, so an override left on yesterday's id still resolves.
+func TestUnpickedEntriesSurvive(t *testing.T) {
+	dir := t.TempDir()
+	writeJSON(t, filepath.Join(dir, modelsFile), `{"providers":{
+	  "openrouter":{"models":[{"id":"@preset/admech-code-oracle","managedBy":"openrouter-discounter","contextWindow":1050000}]},
+	  "darkbloom":{"models":[{"id":"orion-old","managedBy":"openrouter-discounter","maxTokens":65536}]}
+	}}`)
+	if _, err := Emit(dir, fixture(0.4, -1)); err != nil {
+		t.Fatal(err)
+	}
+	models := readConfig(t, filepath.Join(dir, modelsFile))
+	if ids := modelIDs(t, models, openrouterProvider); !contains(ids, "@preset/admech-code-oracle") {
+		t.Fatalf("stale openrouter entry dropped: %v", ids)
+	}
+	if ids := modelIDs(t, models, darkbloomProvider); !contains(ids, "orion-old") {
+		t.Fatalf("stale darkbloom entry dropped: %v", ids)
 	}
 }
 
@@ -474,8 +694,7 @@ func TestOverridesMatchesSettings(t *testing.T) {
 	settings := readConfig(t, filepath.Join(dir, settingsFile))
 	over := settings["subagents"].(map[string]any)["agentOverrides"].(map[string]any)
 	for agent, model := range want {
-		got := over[agent].(map[string]any)["model"]
-		if got != model {
+		if got := over[agent].(map[string]any)["model"]; got != model {
 			t.Fatalf("%s: settings.json has %q, Overrides says %q", agent, got, model)
 		}
 	}
@@ -484,21 +703,28 @@ func TestOverridesMatchesSettings(t *testing.T) {
 	}
 }
 
-// findEntry is the "@preset/<id>" entry under provider's models.
+// findEntry is the entry with id under provider's models.
 func findEntry(t *testing.T, obj map[string]any, provider, id string) map[string]any {
 	t.Helper()
-	for _, got := range modelIDs(t, obj, provider) {
-		if got == id {
-			prov := obj["providers"].(map[string]any)[provider].(map[string]any)
-			for _, m := range prov["models"].([]any) {
-				if em := m.(map[string]any); em["id"] == id {
-					return em
-				}
-			}
+	if !contains(modelIDs(t, obj, provider), id) {
+		t.Fatalf("%s has no entry %s", provider, id)
+	}
+	prov := obj["providers"].(map[string]any)[provider].(map[string]any)
+	for _, m := range prov["models"].([]any) {
+		if em, ok := m.(map[string]any); ok && em["id"] == id {
+			return em
 		}
 	}
 	t.Fatalf("%s has no entry %s", provider, id)
 	return nil
+}
+
+// costInput is an entry's cost.input.
+func costInput(t *testing.T, entry map[string]any) float64 {
+	t.Helper()
+	cost, _ := entry["cost"].(map[string]any)
+	got, _ := cost["input"].(float64)
+	return got
 }
 
 func contains(xs []string, x string) bool {

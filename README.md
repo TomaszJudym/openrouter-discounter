@@ -269,43 +269,22 @@ it undercuts every other provider of the model: `was` is the cheapest other
 provider. Its fp4/int4 endpoints are exempt from the ≤4-bit filter.
 
 Every preset is selected twice over the same scores: the OpenRouter side
-(top 3 → the OpenRouter preset, as before) and the Darkbloom-direct side
-(top 3, by the same rule). Darkbloom stores no presets and has no model
-fallback (`models` is ignored; one `model` per request), so the direct side
-is served by a local proxy:
+(top 3 → the OpenRouter preset) and the Darkbloom-direct side (top 3, by the
+same rule). Darkbloom stores no presets and takes one explicit `model` per
+request, so the two sides reach a client as two explicit provider values,
+never as a fallback:
 
-```sh
-DARKBLOOM_API_KEY=sk-db-… AA_API_KEY=… go run ./cmd/dbproxy   # 127.0.0.1:8787
-```
+- **`openrouter`** — model `@preset/<slug>`. OpenRouter applies the preset,
+  role or persona prompt included, server-side: the client sends no prompt,
+  and the preset's 3 models are the fallback order.
+- **`darkbloom`** — model = the real Darkbloom id (`glm-5.3-flash`, say), and
+  the client sends the preset's system prompt and parameters itself, because
+  Darkbloom has no presets to carry them. One model per request; the client
+  names it.
 
-Point the client's OpenAI base URL at `http://127.0.0.1:8787/v1`, keep the
-model names `@preset/<slug>` and your OpenRouter key as the API key (it is
-forwarded to OpenRouter only). For Hermes Agent, use a custom provider
-with that `base_url` in place of `provider: openrouter`. Per request:
-
-- Darkbloom-direct is always tried first for any preset slug that has
-  Darkbloom picks; OpenRouter is the fallback backend for those slugs and
-  the only backend for slugs with no Darkbloom picks.
-- Darkbloom: the proxy injects the preset's system prompt (merged before the
-  client's own system message) and parameters the client did not send
-  (`min_p` dropped: Darkbloom does not take it), passes `tools` and messages
-  untouched, and tries the 3 models in order.
-- OpenRouter: `@preset/<slug>` is forwarded unchanged; OpenRouter applies
-  the preset and its own 3-model fallback.
-- Any error before the response starts (non-2xx, error object, SSE error
-  event, no response headers within 10 min) moves to the next model, then to
-  the other side; nothing is retried once output has started. The
-  `X-Dbproxy-Route` response header names the backend used.
-
-Picks are recomputed at start (about a minute; until then every request goes
-to OpenRouter) and every `DBPROXY_REFRESH` (default 2 h), held in memory
-only: each run builds a new route table and swaps it in whole, so requests
-served during a refresh keep the previous table and a failed run leaves it
-unchanged. `OPENROUTER_BASE_URL`, `DARKBLOOM_BASE_URL`, `DBPROXY_ADDR` and
-`DBPROXY_REFRESH` override the production defaults (staging, tests); the
-local services are covered in [Local pi-subagents
-integration](#local-pi-subagents-integration). Tool calls, streamed tool
-calls and tool results work on Darkbloom (verified 2026-11-27). The
+Each slot (pi-subagents agent override, Hermes role) carries exactly one of
+the two values; nothing switches side at request time. Tool calls, streamed
+tool calls and tool results work on Darkbloom (verified 2026-11-27). The
 OpenRouter web chat sees only the OpenRouter side.
 
 ## Local pi-subagents integration
@@ -313,11 +292,11 @@ OpenRouter web chat sees only the OpenRouter side.
 The same selection that keeps the OpenRouter presets current also drives a
 local pi agent and its pi-subagents. The tracker itself can rewrite the
 agent's `models.json` and `settings.json` after its preset updates, or
-`cmd/pipresets` can do it as a one-off; `cmd/dbproxy` (see Darkbloom above)
-serves the Darkbloom-direct picks on loopback. All of it is local and
-opt-in: the GitHub Actions run emits no pi config (the tracker's emit is
-off unless asked for), so it needs no agent dir, no `$HOME`, and writes
-nothing outside its own checkout.
+`cmd/pipresets` can do it as a one-off; every slot is pointed at one of the
+two explicit provider values described under [Darkbloom](#darkbloom). All of
+it is local and opt-in: the GitHub Actions run emits no pi config (the
+tracker's emit is off unless asked for), so it needs no agent dir, no
+`$HOME`, and writes nothing outside its own checkout.
 
 ### Presets for pi
 
@@ -337,20 +316,20 @@ go run ./cmd/pipresets             # write models.json and settings.json
 A failing emit exits the tracker nonzero (joined with any preset failure)
 but never costs the report: it runs after the Telegram send.
 
-For each managed slug the emit adds a `@preset/<slug>` model under the
-`openrouter` provider and the same id under the loopback `dbproxy` provider,
-with the cost derived from the selected row, then sets
-`subagents.agentOverrides` per builtin pi-subagents agent to
-`dbproxy/@preset/<slug>` when its top pinnable row is cheaper than
-OpenRouter's (dbproxy tries Darkbloom first and falls back to OpenRouter);
-ties prefer OpenRouter, and if only one side has a pinnable row that side is
-used. It also pins `subagents.defaultModel` and
-`subagents.defaultProvider` to the worker's surface, so agents and
-callers without an explicit model follow the same rule; with no worker
-pick those two keys are left untouched. Merge-writes keep unmanaged keys,
-files are written atomically and skipped when their content is unchanged,
-and no secret is written: the emitted key is the `$OPENROUTER_API_KEY`
-environment interpolation.
+For each managed slug the emit adds an `openrouter` entry carrying the preset
+id `@preset/<slug>` and a `darkbloom` entry carrying the real Darkbloom model
+id, each with the cost derived from the selected row, then sets
+`subagents.agentOverrides` per builtin pi-subagents agent to the cheaper
+side's entry: `<provider>/@preset/<slug>` for OpenRouter, the bare Darkbloom
+id for the direct side. Ties prefer OpenRouter, and if only one side has a
+pinnable row that side is used; one provider per agent, never a fallback.
+pi is limited to the `admech*` presets. It also pins
+`subagents.defaultModel` and `subagents.defaultProvider` to the worker's
+surface, so agents and callers without an explicit model follow the same
+rule; with no worker pick those two keys are left untouched. Merge-writes
+keep unmanaged keys, files are written atomically and skipped when their
+content is unchanged, and no secret is written: the emitted key is the
+`$OPENROUTER_API_KEY` environment interpolation.
 
 Managed slugs (`internal/preset.ManagedSlugs`) — the only slugs the emit
 ever writes or points an agent at:
@@ -380,32 +359,10 @@ is exported in the invoking shell (systemd: the optional `EnvironmentFile`).
 | --- | --- | --- | --- |
 | `OPENROUTER_MANAGEMENT_KEY` | tracker | — | read-write management key; missing only skips the preset updates |
 | `TRACKER_PIPRESETS` | tracker, local-cron | — | pi agent dir; unset (and no `--pi-dir`) skips the pi config emit |
-| `AA_API_KEY` | tracker, pipresets, dbproxy | — | optional finance scores |
-| `DARKBLOOM_API_KEY` | tracker, pipresets, dbproxy | — | required by dbproxy; optional elsewhere |
-| `OPENROUTER_BASE_URL` | dbproxy | `https://openrouter.ai/api/v1` | upstream root |
-| `DARKBLOOM_BASE_URL` | dbproxy | `https://api.darkbloom.dev/v1` | upstream root |
-| `DBPROXY_ADDR` | dbproxy | `127.0.0.1:8787` | listen address; anything not loopback is refused |
-| `DBPROXY_REFRESH` | dbproxy | `2h` | re-discovery interval (Go duration) |
-
-`pipresets` (and the tracker's opt-in emit) writes the dbproxy provider as
-`http://127.0.0.1:8787/v1`, so run the proxy on its default address; the
-`DBPROXY_ADDR` / base-URL overrides are for staging and the e2e tests.
-
-### The proxy as a user service
-
-dbproxy holds the Darkbloom key and forwards the client's OpenRouter key, so
-it binds loopback only and refuses any other `DBPROXY_ADDR`. Run it in your
-own user session, not as a root or system-wide service. Linux, a transient
-user unit that takes the keys from the invoking shell:
-
-```sh
-systemd-run --user --unit openrouter-dbproxy --working-directory "$PWD" \
-  --setenv DARKBLOOM_API_KEY="$DARKBLOOM_API_KEY" \
-  --setenv AA_API_KEY="$AA_API_KEY" go run ./cmd/dbproxy
-```
-
-macOS: keep it in a login shell (`DARKBLOOM_API_KEY=… go run ./cmd/dbproxy`)
-or write an equivalent LaunchAgent of your own.
+| `AA_API_KEY` | tracker, pipresets | — | optional finance scores |
+| `DARKBLOOM_API_KEY` | tracker, pipresets | — | optional; Darkbloom-direct prices (report table and preset picks) |
+| `OPENROUTER_BASE_URL` | tracker, pipresets | `https://openrouter.ai/api/v1` | API root override (staging, tests) |
+| `DARKBLOOM_BASE_URL` | tracker, pipresets | `https://api.darkbloom.dev/v1` | API root override (staging, tests) |
 
 ### Local cron every 2 h
 
@@ -458,11 +415,9 @@ every 2 hours. Plain cron works too:
 0 */2 * * * $HOME/src/openrouter-discounter/scripts/local-cron.sh 2>>/tmp/openrouter-discounter.log
 ```
 
-Refresh cadence: dbproxy re-discovers and swaps its routes every
-`DBPROXY_REFRESH` (2 h); the local cron, launchd agent and systemd timer
-repoint the OpenRouter presets and the pi config on the same 2 h cadence.
-They are independent of the GitHub Actions schedule and safe to run
-concurrently with it — every run recomputes from that moment's API prices
+Refresh cadence: the local cron, launchd agent and systemd timer repoint the
+OpenRouter presets and the pi config every 2 h. They are independent of the
+GitHub Actions schedule and safe to run concurrently with it — every run recomputes from that moment's API prices
 and persists nothing.
 
 ## Development

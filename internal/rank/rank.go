@@ -43,7 +43,7 @@ var labels = map[Sector]string{
 	StrongestDiscountInlandEmpire: "STRONGEST-DISCOUNT-INLANDEMPIRE — top 3 strongest-thinking discounted",
 	StrongestDiscountShivers:      "STRONGEST-DISCOUNT-SHIVERS — top 3 strongest-thinking discounted",
 	FreeHalflight:                 "FREE-HALFLIGHT — top 3 free models (AA Intelligence Index)",
-	DarkbloomDirect:               "DARKBLOOM — direct, cheapest 10 (via local dbproxy)",
+	DarkbloomDirect:               "DARKBLOOM — direct, cheapest 10",
 }
 
 // Label is the display header for the sector.

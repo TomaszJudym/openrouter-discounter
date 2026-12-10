@@ -2,8 +2,10 @@
 // settings.json, see internal/piconfig) at the current best-deal preset
 // models. It runs the same selection pipeline as the tracker — the
 // OpenRouter side against the OpenRouter presets, the Darkbloom-direct side
-// against the loopback dbproxy — and applies the surface rule per role:
-// Darkbloom wins when its top pinnable row is cheaper than OpenRouter's.
+// against the Darkbloom API — and exposes exactly two explicit provider
+// values per slot: `openrouter` with an `@preset/<slug>` id (the prompt rides
+// in the preset, server-side) or `darkbloom` with a real Darkbloom model id
+// (the prompt is sent client-side). No slot falls back across providers.
 // internal/pipeline.Run does the fetching.
 //
 // Flags:
@@ -14,7 +16,7 @@
 // Environment: DARKBLOOM_API_KEY optional (no key: every pick routes to
 // openrouter), AA_API_KEY optional (finance scores), OPENROUTER_BASE_URL and
 // DARKBLOOM_BASE_URL optional (default the production roots; override for a
-// staging stack or a local end-to-end test, same names as cmd/dbproxy). No
+// staging stack or a local end-to-end test). No
 // other key is read: the written API key is the "$OPENROUTER_API_KEY"
 // interpolation pi resolves from its own environment.
 package main

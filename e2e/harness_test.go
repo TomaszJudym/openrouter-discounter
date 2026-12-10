@@ -14,7 +14,6 @@ import (
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
-	"io"
 	"math/big"
 	"net"
 	"net/http"
@@ -22,6 +21,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -31,8 +31,8 @@ import (
 // binDir holds the repo binaries built once for the suite.
 var binDir string
 
-// TestMain builds cmd/pipresets and cmd/dbproxy from the repo, so the
-// suite drives the real entry points rather than reimplementing them.
+// TestMain builds cmd/pipresets from the repo, so the suite drives the real
+// entry point rather than reimplementing it.
 func TestMain(m *testing.M) {
 	os.Exit(runMain(m))
 }
@@ -44,7 +44,7 @@ func runMain(m *testing.M) int {
 		return 1
 	}
 	defer func() { _ = os.RemoveAll(dir) }()
-	for _, name := range []string{"pipresets", "dbproxy"} {
+	for _, name := range []string{"pipresets"} {
 		build := exec.CommandContext(context.Background(), "go", "build", "-o", filepath.Join(dir, name), "./cmd/"+name) //nolint:gosec // G204: fixed repo package paths
 		build.Dir = ".."
 		build.Env = append(os.Environ(), "GOTOOLCHAIN=local")
@@ -97,8 +97,8 @@ func cleanEnv(extra map[string]string) []string {
 // proxy that terminates TLS with its own CA. It serves the two score
 // sources the pipeline needs (the Epoch AI benchmark zip and the
 // OpenRouter rankings feed) and answers 404 for every other host, so the
-// suite needs no network and the preset rows come out scored — cmd/dbproxy
-// only routes scored rows (preset.Picks).
+// suite needs no network and the preset rows come out scored (preset.Picks
+// drops unscored rows).
 type guard struct {
 	srv   *httptest.Server
 	caPEM string
@@ -297,7 +297,6 @@ func epochZip(t *testing.T) []byte {
 type scenario struct {
 	t        *testing.T
 	or       *orStub
-	db       *dbStub
 	guard    *guard
 	env      []string
 	agentDir string
@@ -311,7 +310,7 @@ func newScenario(t *testing.T, orp, dbp price) *scenario {
 	g := newGuard(t)
 	root := t.TempDir()
 	s := &scenario{
-		t: t, or: or, db: db, guard: g,
+		t: t, or: or, guard: g,
 		agentDir: filepath.Join(root, "agent"),
 		workDir:  filepath.Join(root, "work"),
 	}
@@ -393,106 +392,33 @@ func (s *scenario) providerModelIDs(name string) []string {
 	return ids
 }
 
-// proxyProc is a running cmd/dbproxy.
-type proxyProc struct {
-	url  string
-	logs *syncBuffer
-	stop func()
-}
-
-// startProxy runs cmd/dbproxy against the stubs on its own loopback port.
-func (s *scenario) startProxy(refresh string) *proxyProc {
+// directSurface names the provider carrying the Darkbloom picks: the
+// models.json provider other than openrouter that lists the managed preset
+// ids. Its emitted name is piconfig's business; the suite only needs to know
+// which surface the config selected.
+func (s *scenario) directSurface() string {
 	s.t.Helper()
-	addr := reserveAddr(s.t)
-	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, filepath.Join(binDir, "dbproxy")) //nolint:gosec // G204: path built by the test
-	cmd.Env = append(append([]string{}, s.env...), "DBPROXY_ADDR="+addr, "DBPROXY_REFRESH="+refresh)
-	logs := &syncBuffer{}
-	cmd.Stdout, cmd.Stderr = logs, logs
-	if err := cmd.Start(); err != nil {
-		s.t.Fatalf("start dbproxy: %v", err)
-	}
-	s.t.Cleanup(func() {
-		cancel()
-		done := make(chan struct{})
-		go func() { _ = cmd.Wait(); close(done) }()
-		select {
-		case <-done:
-		case <-time.After(5 * time.Second):
-			_ = cmd.Process.Kill()
+	models := s.readJSON("models.json")
+	providers, _ := models["providers"].(map[string]any)
+	for name := range providers {
+		if name == "openrouter" {
+			continue
 		}
-	})
-	p := &proxyProc{url: "http://" + addr, logs: logs, stop: cancel}
-	s.waitUp(p)
-	return p
-}
-
-func (s *scenario) waitUp(p *proxyProc) {
-	s.t.Helper()
-	client := &http.Client{Timeout: 5 * time.Second}
-	deadline := time.Now().Add(15 * time.Second)
-	for time.Now().Before(deadline) {
-		req, err := http.NewRequestWithContext(context.Background(), http.MethodGet, p.url+"/v1/models", nil)
-		if err == nil {
-			resp, err := client.Do(req)
-			if err == nil {
-				_ = resp.Body.Close()
-				if resp.StatusCode == http.StatusOK {
-					return
-				}
-			}
+		if slices.Contains(s.providerModelIDs(name), presetOracle) {
+			return name
 		}
-		time.Sleep(100 * time.Millisecond)
 	}
-	s.t.Fatalf("dbproxy did not come up on %s\n%s", p.url, p.logs.String())
-}
-
-// chatRoute posts one completion for model through the proxy and reports the
-// backend that served it (dbproxy sets X-Dbproxy-Route).
-func (s *scenario) chatRoute(p *proxyProc, model string) (int, string, error) {
-	body := `{"model":` + strconvQuote(model) + `,"messages":[{"role":"user","content":"ping"}]}`
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, p.url+"/v1/chat/completions", strings.NewReader(body))
-	if err != nil {
-		return 0, "", err
-	}
-	req.Header.Set("Content-Type", "application/json")
-	client := &http.Client{Timeout: 60 * time.Second}
-	resp, err := client.Do(req)
-	if err != nil {
-		return 0, "", err
-	}
-	defer func() { _ = resp.Body.Close() }()
-	_, _ = io.Copy(io.Discard, resp.Body)
-	return resp.StatusCode, resp.Header.Get("X-Dbproxy-Route"), nil
-}
-
-// waitRoute polls until the proxy serves model via the backend whose route
-// name starts with want ("darkbloom/" or "openrouter").
-func (s *scenario) waitRoute(p *proxyProc, model, want string, timeout time.Duration) string {
-	s.t.Helper()
-	deadline := time.Now().Add(timeout)
-	last := ""
-	for time.Now().Before(deadline) {
-		status, route, err := s.chatRoute(p, model)
-		if err == nil && status == http.StatusOK {
-			last = route
-			if strings.HasPrefix(route, want) {
-				return route
-			}
-		}
-		time.Sleep(200 * time.Millisecond)
-	}
-	s.t.Fatalf("route %q for %s not reached within %s (last %q)\n%s", want, model, timeout, last, p.logs.String())
+	s.t.Fatalf("models.json has no second provider carrying %s", presetOracle)
 	return ""
 }
 
-// patchForPi makes the emitted agent dir runnable against the stubs:
-// models.json's production base URLs (https://openrouter.ai/api/v1 and the
-// documented loopback proxy) point at the test servers, and settings.json
-// gains the parent session's default model, which pipresets does not write.
-// The surface there is the one under test (the worker preset's winner), so
-// the parent's own traffic never masks a routing bug in the oracle override.
-func (s *scenario) patchForPi(surface, proxyURL string) {
+// patchForPi makes the emitted agent dir runnable against the OpenRouter
+// stub: models.json's production root points at the test server, and
+// settings.json gains the parent session's default model, which pipresets
+// does not write. The parent uses the surface under test (the worker
+// preset's winner), so the parent's own traffic never masks a routing bug in
+// the oracle override.
+func (s *scenario) patchForPi(surface string) {
 	s.t.Helper()
 	path := filepath.Join(s.agentDir, "models.json")
 	b, err := os.ReadFile(path) //nolint:gosec // G304: path under t.TempDir
@@ -504,12 +430,11 @@ func (s *scenario) patchForPi(surface, proxyURL string) {
 		s.t.Fatalf("parse models.json: %v", err)
 	}
 	providers, _ := root["providers"].(map[string]any)
-	if prov, ok := providers["dbproxy"].(map[string]any); ok {
-		prov["baseUrl"] = proxyURL + "/v1"
+	prov, ok := providers["openrouter"].(map[string]any)
+	if !ok {
+		s.t.Fatalf("models.json has no openrouter provider")
 	}
-	if prov, ok := providers["openrouter"].(map[string]any); ok {
-		prov["baseUrl"] = s.or.url() + "/api/v1"
-	}
+	prov["baseUrl"] = s.or.url() + "/api/v1"
 	out, err := json.MarshalIndent(root, "", "  ")
 	if err != nil {
 		s.t.Fatalf("render models.json: %v", err)
@@ -637,21 +562,6 @@ func (s *scenario) runPi(prompt string) []piEvent {
 	return events
 }
 
-// reserveAddr returns a free loopback host:port.
-func reserveAddr(t *testing.T) string {
-	t.Helper()
-	var lc net.ListenConfig
-	ln, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("reserve port: %v", err)
-	}
-	addr := ln.Addr().String()
-	if err := ln.Close(); err != nil {
-		t.Fatalf("release port: %v", err)
-	}
-	return addr
-}
-
 // syncBuffer is a concurrency-safe bytes.Buffer for child output.
 type syncBuffer struct {
 	mu sync.Mutex
@@ -668,9 +578,4 @@ func (s *syncBuffer) String() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	return s.b.String()
-}
-
-func strconvQuote(s string) string {
-	b, _ := json.Marshal(s)
-	return string(b)
 }

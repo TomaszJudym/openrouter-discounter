@@ -159,7 +159,7 @@ func TestRequestManagedSlugs(t *testing.T) {
 }
 
 func TestRequestUnmanagedSlugsStillResolve(t *testing.T) {
-	// dbproxy compatibility: pre-existing slugs stay requestable even
+	// the Darkbloom route: pre-existing slugs stay requestable even
 	// though the update path refuses them.
 	for _, sec := range []rank.Sector{rank.Math, rank.HermesDelegate, rank.ExpensiveLong} {
 		system, params, ok := Request(Slugs[sec])

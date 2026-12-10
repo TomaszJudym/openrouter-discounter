@@ -301,7 +301,7 @@ func TestMessagesDarkbloomDirectTable(t *testing.T) {
 	m := msgs[0]
 	lines := strings.Split(m, "\n")
 	want := []string{
-		"DARKBLOOM — direct, cheapest 10 (via local dbproxy)",
+		"DARKBLOOM — direct, cheapest 10",
 		"#  model                    provider        was→now      Δ% score",
 		"1  vendor/model-a           db-direct     0.280→0.140   -50  71.5",
 		// the model cell is padded to 24 raw runes and escaped after, so the
@@ -363,7 +363,7 @@ func TestMessagesSplitIncludesDarkbloomDirect(t *testing.T) {
 		t.Fatalf("Messages() produced %d messages, want >= 2 (split above limit):\n%v", len(msgs), msgs)
 	}
 	last := msgs[len(msgs)-1]
-	if !strings.Contains(last, "DARKBLOOM — direct, cheapest 10 (via local dbproxy)") {
+	if !strings.Contains(last, "DARKBLOOM — direct, cheapest 10") {
 		t.Errorf("last message missing the direct sector label:\n%s", last)
 	}
 	if !strings.Contains(last, "db-direct") || !strings.Contains(last, "vendor/direct-model-a") {
@@ -391,7 +391,7 @@ func TestMessagesDirectOnlyIsFullReport(t *testing.T) {
 	if strings.Contains(m, "no discounts today") {
 		t.Errorf("direct-only report rendered as no-discounts message:\n%s", m)
 	}
-	if !strings.Contains(m, "DARKBLOOM — direct, cheapest 10 (via local dbproxy)") {
+	if !strings.Contains(m, "DARKBLOOM — direct, cheapest 10") {
 		t.Errorf("direct-only report missing the direct table:\n%s", m)
 	}
 }

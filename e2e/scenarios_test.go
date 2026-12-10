@@ -1,71 +1,38 @@
 package e2e
 
-// The suite proves the two routing surfaces the repo emits end to end:
-// cmd/pipresets writes models.json/settings.json from live stub prices, and
-// cmd/dbproxy serves the same presets over loopback, forwarding each
-// @preset/<slug> request to the Darkbloom-direct side first whenever the
-// slug has Darkbloom picks, falling back to OpenRouter. Scenario A prices
-// Darkbloom below OpenRouter, B above it (the dearer direct row is then no
-// discount: the report sectors and byDiscount roles, which rank discounted
-// rows only, lose their Direct side and go OpenRouter, while the byCost
-// roles keep the dearer row but the emitted config prefers cheaper OpenRouter),
-// C flips the price under a running proxy and watches the route table
-// follow.
+// The suite proves the two explicit provider values the repo emits end to
+// end: cmd/pipresets writes models.json/settings.json from live stub prices,
+// and every overridden agent names one provider — openrouter with an
+// @preset/<slug> id, or Darkbloom with a real model id. Scenario A prices
+// Darkbloom below OpenRouter, so every agent picks the Darkbloom surface;
+// B prices it above, so every agent picks OpenRouter. Neither side falls back
+// to the other.
 //
-// The headless pi check in each scenario is opt-in: set E2E_PI=1 (and have
-// pi plus pi-subagents installed) to run one real pi turn through the
-// emitted settings. Without it every Go-side assertion still runs.
+// The headless pi check is opt-in: set E2E_PI=1 (and have pi plus
+// pi-subagents installed) to run one real pi turn through the emitted
+// settings. It covers the OpenRouter surface only: the Darkbloom surface needs
+// a client-side prompt and a Darkbloom base URL that piconfig does not emit
+// yet. Without E2E_PI every Go-side assertion still runs.
 
 import (
 	"os"
 	"slices"
 	"strings"
 	"testing"
-	"time"
 )
 
-const routeWait = 30 * time.Second
-
-func TestDarkbloomWinsRoutesThroughProxy(t *testing.T) {
+func TestDarkbloomCheaperSurfaceIsSelected(t *testing.T) {
 	t.Parallel()
 	s := newScenario(t, orExpensive, dbDirect)
 	s.runPipresets()
-	checkSurfaces(t, s, func(string) string { return "dbproxy" })
-
-	p := s.startProxy("1h")
-	if route := s.waitRoute(p, presetOracle, "darkbloom/", routeWait); route != "darkbloom/"+dbModelID {
-		t.Errorf("route = %q, want darkbloom/%s", route, dbModelID)
+	// The direct row undercuts OpenRouter on every sector, so the emit has to
+	// put each agent on the Darkbloom surface. That surface's emitted provider
+	// name is the one listing the managed ids.
+	surface := s.directSurface()
+	if surface == "openrouter" {
+		t.Fatalf("directSurface = openrouter, want the Darkbloom provider")
 	}
-	if calls := s.db.chatsSnapshot(); !hasModel(calls, dbModelID) {
-		t.Errorf("Darkbloom stub saw %v, want a completion for %s", calls, dbModelID)
-	}
-	if calls := s.or.chatsSnapshot(); len(calls) != 0 {
-		t.Errorf("OpenRouter stub served %d completions, want none: %v", len(calls), calls)
-	}
-
-	t.Run("pi", func(t *testing.T) {
-		if os.Getenv("E2E_PI") != "1" {
-			t.Skip("set E2E_PI=1 to run the headless pi routing check")
-		}
-		s.patchForPi("dbproxy", p.url)
-		before := len(s.db.chatsSnapshot())
-		events := s.runPi(delegateMarker + ": ask the oracle subagent to reply with one word.")
-		if !subagentRan(events) {
-			t.Fatalf("pi did not run the oracle subagent: %v", events)
-		}
-		if answer := subagentResult(events); !strings.Contains(answer, "hello from "+dbModelID) {
-			t.Errorf("oracle answered %q, want Darkbloom's %s to have served it", answer, dbModelID)
-		}
-		if used := assistantProviders(events); slices.Contains(used, "openrouter") {
-			t.Errorf("pi used the openrouter surface %v, want only dbproxy", used)
-		}
-		if calls := s.db.chatsSnapshot()[before:]; len(calls) == 0 {
-			t.Errorf("dbproxy forwarded no completion to Darkbloom during the pi run")
-		}
-		if calls := s.or.chatsSnapshot(); len(calls) != 0 {
-			t.Errorf("OpenRouter stub served %d completions during the pi run, want none", len(calls))
-		}
-	})
+	checkSurfaces(t, s, func(string) string { return surface })
 }
 
 func TestCheaperOpenRouterSurfaceIsSelected(t *testing.T) {
@@ -77,25 +44,11 @@ func TestCheaperOpenRouterSurfaceIsSelected(t *testing.T) {
 	// affected agent to the cheaper OpenRouter surface.
 	checkSurfaces(t, s, func(string) string { return "openrouter" })
 
-	// The byDiscount roles and worker lose their direct rows once Darkbloom
-	// is dearer. The byCost roles still have direct picks, but emitted
-	// settings keep them on the cheaper OpenRouter surface.
-	p := s.startProxy("1h")
-	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
-		t.Errorf("route = %q, want openrouter", route)
-	}
-	if calls := s.or.chatsSnapshot(); !hasModel(calls, presetOracle) {
-		t.Errorf("OpenRouter stub saw %v, want a completion for %s", calls, presetOracle)
-	}
-	if calls := s.db.chatsSnapshot(); len(calls) != 0 {
-		t.Errorf("Darkbloom stub served %d completions, want none: %v", len(calls), calls)
-	}
-
 	t.Run("pi", func(t *testing.T) {
 		if os.Getenv("E2E_PI") != "1" {
 			t.Skip("set E2E_PI=1 to run the headless pi routing check")
 		}
-		s.patchForPi("openrouter", p.url)
+		s.patchForPi("openrouter")
 		events := s.runPi(delegateMarker + ": ask the oracle subagent to reply with one word.")
 		if !subagentRan(events) {
 			t.Fatalf("pi did not run the oracle subagent: %v", events)
@@ -106,58 +59,22 @@ func TestCheaperOpenRouterSurfaceIsSelected(t *testing.T) {
 		if !assistantUsed(events, "openrouter", presetWorker) {
 			t.Errorf("no parent turn from openrouter/%s; providers seen: %v", presetWorker, assistantProviders(events))
 		}
-		if calls := s.db.chatsSnapshot(); len(calls) != 0 {
-			t.Errorf("dbproxy forwarded %d completions to Darkbloom during the pi run, want none", len(calls))
+		if calls := s.or.chatsSnapshot(); !hasModel(calls, presetOracle) {
+			t.Errorf("OpenRouter stub saw %v, want a completion for %s", calls, presetOracle)
 		}
 	})
 }
 
-func TestProxyRefreshesRoutes(t *testing.T) {
-	t.Parallel()
-	s := newScenario(t, orExpensive, dbDirect)
-	p := s.startProxy("1s")
-	if route := s.waitRoute(p, presetOracle, "darkbloom/", routeWait); route != "darkbloom/"+dbModelID {
-		t.Fatalf("initial route = %q, want darkbloom/%s", route, dbModelID)
-	}
-	orBefore := len(s.or.chatsSnapshot())
-
-	// Flip OpenRouter below Darkbloom: the oracle loses its Darkbloom row,
-	// so the running proxy's next refresh must drop the route and serve
-	// OpenRouter.
-	s.or.setPrice(orCheap)
-	if route := s.waitRoute(p, presetOracle, "openrouter", routeWait); route != "openrouter" {
-		t.Fatalf("route after the price flip = %q, want openrouter", route)
-	}
-	if orBefore != 0 {
-		t.Errorf("OpenRouter served %d completions before the flip, want none (Darkbloom was cheaper)", orBefore)
-	}
-	if calls := s.or.chatsSnapshot(); !hasModel(calls, presetOracle) {
-		t.Errorf("OpenRouter stub saw %v after the flip, want %s", calls, presetOracle)
-	}
-
-	// Flip back: the Darkbloom row returns and the table follows in both
-	// directions.
-	s.or.setPrice(orExpensive)
-	if route := s.waitRoute(p, presetOracle, "darkbloom/", routeWait); route != "darkbloom/"+dbModelID {
-		t.Fatalf("route after the second flip = %q, want darkbloom/%s", route, dbModelID)
-	}
-}
-
-// checkSurfaces asserts the emitted config for a run: both providers carry
-// the managed ids, the base URLs are the documented production ones, and
-// every overridden agent points at the surface `want` names for it.
+// checkSurfaces asserts the emitted config for a run: the openrouter provider
+// carries the managed ids at the documented production root, and every
+// overridden agent points at the surface `want` names for it.
 func checkSurfaces(t *testing.T, s *scenario, want func(agent string) string) {
 	t.Helper()
-	for _, provider := range []string{"openrouter", "dbproxy"} {
-		if ids := s.providerModelIDs(provider); !slices.Contains(ids, presetOracle) || !slices.Contains(ids, presetWorker) {
-			t.Errorf("%s models = %v, want %s and %s", provider, ids, presetOracle, presetWorker)
-		}
+	if ids := s.providerModelIDs("openrouter"); !slices.Contains(ids, presetOracle) || !slices.Contains(ids, presetWorker) {
+		t.Errorf("openrouter models = %v, want %s and %s", ids, presetOracle, presetWorker)
 	}
 	if got := s.provider("openrouter")["baseUrl"]; got != "https://openrouter.ai/api/v1" {
 		t.Errorf("openrouter baseUrl = %v, want the production root", got)
-	}
-	if got := s.provider("dbproxy")["baseUrl"]; got != "http://127.0.0.1:8787/v1" {
-		t.Errorf("dbproxy baseUrl = %v, want the loopback preset proxy", got)
 	}
 	for _, agent := range []string{"worker", "oracle", "reviewer", "researcher", "evidence-auditor", "delegate", "scout"} {
 		if got, want := s.agentOverride(agent), want(agent)+"/"+presetSlug(agent); got != want {
@@ -189,7 +106,7 @@ func hasModel(calls []chatCall, model string) bool {
 }
 
 // subagentResult is the text the oracle tool returned to the parent: the
-// child's answer, carried back through dbproxy or OpenRouter.
+// child's answer, carried back through OpenRouter.
 func subagentResult(events []piEvent) string {
 	for _, ev := range events {
 		if ev.Type != "tool_execution_end" || ev.ToolName != "subagent" || ev.IsError {

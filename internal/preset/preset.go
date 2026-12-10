@@ -174,8 +174,8 @@ var Slugs = map[rank.Sector]string{
 
 // ManagedSlugs are the preset slugs the update path may write: the admech
 // presets (admech-code worker plus the seven admech-code role presets).
-// Everything else in Slugs stays for dbproxy compatibility but is not
-// updated by the run.
+// Everything else in Slugs stays for the Darkbloom route's `Request` lookups
+// but is not updated by the run.
 func ManagedSlugs() []string {
 	return []string{
 		"admech-code",
@@ -305,7 +305,7 @@ func ceilCap(v float64) float64 { return math.Ceil(math.Round(v*capMargin*1e8)/1
 // Picks are the rows a preset routes: the first TopN scored rows in ranking
 // order. When the rows carry endpoints (paid discounts), only rows that pin
 // without conflict are taken (see rank.Pinnable); free rows have no
-// endpoint and route unpinned. cmd/dbproxy takes the Darkbloom-direct
+// endpoint and route unpinned. The Darkbloom route takes the Darkbloom-direct
 // presets' models by the same rule.
 func Picks(rows []rank.Row) []rank.Row { return topRows(rows, TopN) }
 
@@ -539,7 +539,7 @@ func (c *Client) post(ctx context.Context, slug string, models []string, p pin, 
 }
 
 // Request is what the preset slug applies to a request served outside
-// OpenRouter (cmd/dbproxy, Darkbloom direct): its system prompt (empty for
+// OpenRouter (Darkbloom direct): its system prompt (empty for
 // none) and its parameters exactly as posted to the OpenRouter preset,
 // without models, provider routing or messages. ok is false for an
 // unmanaged slug.

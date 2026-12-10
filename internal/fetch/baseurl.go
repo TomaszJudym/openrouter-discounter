@@ -9,8 +9,8 @@ import (
 )
 
 // Production API roots the selection pipeline builds its URLs from.
-// OPENROUTER_BASE_URL and DARKBLOOM_BASE_URL — the same names cmd/dbproxy
-// reads — override them for a staging stack or a local end-to-end test.
+// OPENROUTER_BASE_URL and DARKBLOOM_BASE_URL override them for a staging
+// stack or a local end-to-end test.
 // The literals repeat what internal/discounts and internal/darkbloom hard
 // code: this package is imported by both, so importing them back would
 // cycle.

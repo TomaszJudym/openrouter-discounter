@@ -13,8 +13,7 @@ import (
 // The stubs serve the exact JSON shapes internal/discounts and
 // internal/darkbloom parse: an OpenRouter catalog plus per-model endpoint
 // pricing, a Darkbloom /v1/models list, and OpenAI-compatible chat
-// completions on both sides (dbproxy forwards chat to whichever upstream
-// the route picks).
+// completions for the OpenRouter surface the pi check drives.
 const (
 	orModelID = "acme/orion" // OpenRouter catalog id
 	dbModelID = "orion-7b"   // the Darkbloom build serving that model
@@ -47,7 +46,6 @@ type chatCall struct {
 }
 
 // orStub is the OpenRouter stub: catalog, endpoint pricing, completions.
-// Its price is mutable so a running dbproxy's refresh can see it change.
 type orStub struct {
 	mu       sync.Mutex
 	p        price
@@ -69,12 +67,6 @@ func newORStub(t *testing.T, p price) *orStub {
 }
 
 func (s *orStub) url() string { return s.srv.URL }
-
-func (s *orStub) setPrice(p price) {
-	s.mu.Lock()
-	s.p = p
-	s.mu.Unlock()
-}
 
 func (s *orStub) chatsSnapshot() []chatCall {
 	s.mu.Lock()
@@ -127,13 +119,12 @@ func (s *orStub) chat(w http.ResponseWriter, r *http.Request) {
 	answerChat(w, req)
 }
 
-// dbStub is the Darkbloom stub: its model list and its OpenAI-compatible
-// completions endpoint (dbproxy forwards the chat there for a db route).
+// dbStub is the Darkbloom stub: its model list, the only Darkbloom API the
+// pipeline reads.
 type dbStub struct {
-	mu    sync.Mutex
-	p     price
-	chats []chatCall
-	srv   *httptest.Server
+	mu  sync.Mutex
+	p   price
+	srv *httptest.Server
 }
 
 func newDBStub(t *testing.T, p price) *dbStub {
@@ -141,19 +132,12 @@ func newDBStub(t *testing.T, p price) *dbStub {
 	s := &dbStub{p: p}
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/models", s.models)
-	mux.HandleFunc("POST /v1/chat/completions", s.chat)
 	s.srv = httptest.NewServer(mux)
 	t.Cleanup(s.srv.Close)
 	return s
 }
 
 func (s *dbStub) url() string { return s.srv.URL }
-
-func (s *dbStub) chatsSnapshot() []chatCall {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]chatCall(nil), s.chats...)
-}
 
 func (s *dbStub) models(w http.ResponseWriter, _ *http.Request) {
 	s.mu.Lock()
@@ -169,17 +153,6 @@ func (s *dbStub) models(w http.ResponseWriter, _ *http.Request) {
 		"supported_features": []string{"tools"},
 		"metadata":           map[string]any{"can_accept": true, "routable_providers": 2},
 	}}})
-}
-
-func (s *dbStub) chat(w http.ResponseWriter, r *http.Request) {
-	req := decodeChat(w, r)
-	if req.Model == "" {
-		return
-	}
-	s.mu.Lock()
-	s.chats = append(s.chats, chatCall{Host: r.Host, Path: r.URL.Path, Model: req.Model, Stream: req.Stream})
-	s.mu.Unlock()
-	answerChat(w, req)
 }
 
 // chatRequest is the part of an OpenAI completion request the stubs need.
@@ -209,8 +182,7 @@ func decodeChat(w http.ResponseWriter, r *http.Request) chatRequest {
 // answerChat scripts one reply. A parent turn (the marker in a user
 // message, no tool result yet, subagent tool offered) delegates to oracle;
 // every other turn, including the child's own, answers with text. That
-// keeps the pi run deterministic without depending on model ids, which
-// dbproxy rewrites for Darkbloom.
+// keeps the pi run deterministic without depending on model ids.
 func answerChat(w http.ResponseWriter, req chatRequest) {
 	if isParentTurn(req) {
 		answerToolCall(w, req)

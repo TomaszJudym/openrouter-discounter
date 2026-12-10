@@ -2,8 +2,8 @@
 // catalog and endpoint prices, the Darkbloom-direct prices, and the score
 // sources, then rank every report sector and select every preset — once for
 // OpenRouter and once for Darkbloom-direct over the same scores. The
-// tracker (report, OpenRouter presets) and dbproxy (Darkbloom presets) both
-// call Run, so they pick the same models.
+// tracker (report, OpenRouter presets) and pipresets (pi config) both call
+// Run, so they pick the same models.
 package pipeline
 
 import (
@@ -214,7 +214,7 @@ func selectSide(models []discounts.Model, discs, allDiscs, priced []discounts.Di
 	presets = slices.Clone(report.Sectors)
 	presets = append(presets, rank.SelectExpensiveLong(models, allDiscs))
 	// The role sectors come from the same side's rows (darkbloom-direct
-	// rows carry db: endpoints), so cmd/dbproxy can route them too.
+	// rows carry db: endpoints), so the Darkbloom route can use them too.
 	presets = append(presets, rank.SelectAdmech(models, discs, priced, scores)...)
 	if len(intel) == 0 {
 		return report, presets

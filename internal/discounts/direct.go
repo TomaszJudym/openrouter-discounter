@@ -10,9 +10,9 @@ import (
 // Darkbloom (api.darkbloom.dev) is priced twice: its OpenRouter endpoints
 // (provider DarkbloomProvider, tags "darkbloom/…") are ordinary OpenRouter
 // offers billed to OpenRouter credits, and its own API is a separate,
-// "direct" offer billed to Darkbloom credits and routed by cmd/dbproxy. Both
-// count as discounted when they undercut every other provider (see
-// Offer.was): Darkbloom lists no discounts of its own.
+// "direct" offer billed to Darkbloom credits. Both count as discounted when
+// they undercut every other provider (see Offer.was): Darkbloom lists no
+// discounts of its own.
 const (
 	// DarkbloomProvider is Darkbloom's provider_name on OpenRouter endpoints.
 	DarkbloomProvider = "Darkbloom"

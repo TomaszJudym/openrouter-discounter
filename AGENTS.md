@@ -15,9 +15,9 @@ Build a fully working system, not pseudocode. Commit-ready code, config files, s
 ## Darkbloom (added 2026-11)
 
 - Optional `DARKBLOOM_API_KEY` secret: `internal/darkbloom` reads `api.darkbloom.dev/v1/models`; `discounts.Direct` prices Darkbloom-direct offers against the model's other OpenRouter providers.
-- `internal/pipeline` runs every selection twice (OpenRouter side → OpenRouter presets; Darkbloom-direct side → `cmd/dbproxy`).
+- `internal/pipeline` runs every selection twice (OpenRouter side → OpenRouter presets; Darkbloom-direct side → the Darkbloom provider value the local configs point at).
 - The Darkbloom-direct table is shown even on days with zero OpenRouter discounts (user-approved behavior).
-- `cmd/dbproxy` is the one exception to "no server": a local loopback proxy, never run in CI, holding picks in memory only. Darkbloom has no presets and no model fallback, so the proxy injects preset prompts/params and walks the 3 models itself.
+- No server anywhere. The pi and Hermes configs expose exactly 2 explicit provider values, chosen per slot: `openrouter` = `@preset/<slug>` (the role/persona prompt rides in the preset, applied server-side by OpenRouter; the client sends none) and `darkbloom` = the real Darkbloom model id (no presets on Darkbloom, so the client sends the prompt and params itself). Per-slot explicit choice, no cross-provider fallback. pi is limited to the `admech*` presets. Presets only exist on the OpenRouter side.
 
 ## Secrets / Security (hard requirements)
 
@@ -46,7 +46,7 @@ Rank = performance% × score + price% × (−Δ%); weights in `internal/rank/wei
 
 Score sources implement `rank.Provider`, are fetched concurrently (`rank.Providers`, first listed wins), and sit behind one interface so a source can be swapped without touching ranking logic. Fallback: if a source fails for a sector — missing key, network error, non-200, unparseable response, no scores for the sector — that sector ranks by price only: Δ% descending, score column omitted, notice under the header: `⚠️ scored only by price — <source> error: <redacted, truncated error>`.
 
-Preset sectors (presets only, not in the report): expensive-long (top 3 strongest thinking discounted, deepest discount first, ignores price ceilings), `strongest-discount-*` personas (top 3 strongest-thinking tool-capable chat models; composite price 80 / performance 20 — only the halflight one is shown in Telegram), `hermes-*` roles (per-role need-based picks, by-cost). Plus the Darkbloom-direct table in the report: `DARKBLOOM — direct, cheapest 10 (via local dbproxy)`.
+Preset sectors (presets only, not in the report): expensive-long (top 3 strongest thinking discounted, deepest discount first, ignores price ceilings), `strongest-discount-*` personas (top 3 strongest-thinking tool-capable chat models; composite price 80 / performance 20 — only the halflight one is shown in Telegram), `hermes-*` roles (per-role need-based picks, by-cost). Plus the Darkbloom-direct table in the report: `DARKBLOOM — direct, cheapest 10`.
 
 ## Telegram message format
 
@@ -71,7 +71,7 @@ Column widths: rank 2, model 24, provider 12, was→now 13 (blended per Mtok; 2 
 ## Deliverables
 
 - `.github/workflows/daily.yml` — the four triggers, concurrency, permissions, `report`/`checks`/`keepalive` jobs.
-- `go.mod` (`go 1.27.1`), `cmd/tracker/main.go` (report + presets, `TRACKER_REPORT` presets-only mode), `cmd/dbproxy` (local loopback proxy for Darkbloom-direct picks), `internal/discounts`, `internal/rank`, `internal/format`, `internal/telegram`, `internal/aa`, `internal/epoch`, `internal/popularity`, `internal/pipeline`, `internal/darkbloom`, `internal/preset`, `internal/match`, `internal/fetch`.
+- `go.mod` (`go 1.27.1`), `cmd/tracker/main.go` (report + presets, `TRACKER_REPORT` presets-only mode), `internal/discounts`, `internal/rank`, `internal/format`, `internal/telegram`, `internal/aa`, `internal/epoch`, `internal/popularity`, `internal/pipeline`, `internal/darkbloom`, `internal/preset`, `internal/match`, `internal/fetch`.
 - `README.md` — setup: create repo, add the secrets (`TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, `AA_API_KEY`, `OPENROUTER_MANAGEMENT_KEY`, `DARKBLOOM_API_KEY`) under Settings → Secrets → Actions, enable Actions; scheduled workflows are disabled by default on forks (use your own repo); keepalive explanation (`liskin/gh-workflow-keepalive@v1` is the only activity guard); 07:00 JST delivery ±15 min under GitHub load; what the price-only fallback notice looks like.
 - Tests, `go test ./...`: discount/endpoint pricing and `was` derivation, override-window parsing, table alignment/truncation, HTML escaping, 4000-char split, sector-source-failure fallback (Δ% ranking, score column omitted, notice present, error redacted and truncated), zero-discount message.
 

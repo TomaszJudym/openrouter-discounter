@@ -133,8 +133,8 @@ func emitPiConfig(dir string, res pipeline.Result) error {
 }
 
 // logDirect logs the Darkbloom-direct rows preset.Picks routes per preset:
-// the same rankings cmd/dbproxy computes for itself — dbproxy re-picks at
-// its own now, nothing here hands rows to it or writes them anywhere.
+// the direct side prices Darkbloom-direct offers against the model's other
+// OpenRouter providers; nothing here writes them anywhere.
 func logDirect(sectors []rank.SectorResult) {
 	logSide("darkbloom", sectors)
 }

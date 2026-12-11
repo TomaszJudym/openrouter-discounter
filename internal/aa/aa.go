@@ -1,6 +1,10 @@
 // Package aa fetches the Artificial Analysis Finance & Accounting index from
 // the free-tier model list and maps it to OpenRouter model ids. It
 // implements rank.Provider for the Finance sector.
+//
+// Scores come from evaluations (the capability indexes), not from the
+// top-level performance field: that field is deprecated and returns null from
+// 2026-12-10 in favor of performance_v3, while evaluations is unaffected.
 package aa
 
 import (
@@ -26,6 +30,9 @@ const SourceName = "Artificial Analysis"
 // maxPages bounds pagination (200 models per page; free quota 100 req/day).
 const maxPages = 10
 
+// evaluations holds the capability indexes. Only the Finance & Accounting
+// index is read; the deprecated performance field and its performance_v3
+// replacement are never decoded.
 type evaluations struct {
 	FinanceIndex *float64 `json:"artificial_analysis_finance_and_accounting_index"`
 }

@@ -65,6 +65,26 @@ func TestScoresPaginatesAndMatches(t *testing.T) {
 	}
 }
 
+// TestScoresPerformanceV3Response locks in resilience to the performance_v3
+// API shape: the deprecated performance field is null and the new field is
+// present, yet scores still come from evaluations.
+func TestScoresPerformanceV3Response(t *testing.T) {
+	body := `{"tier":"free","pagination":{"page":1,"has_more":false},"data":[
+ {"name":"Model D","slug":"model-d","model_creator":{"name":"Vendor-D","slug":"vendor-d"},
+  "performance":null,
+  "performance_v3":{"artificial_analysis_intelligence_index":52.0,"coding_index":48.5},
+  "evaluations":{"artificial_analysis_finance_and_accounting_index":61.4}}
+]}`
+	p := provider(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) }, key, []string{"vendor-d/model-d"})
+	got := p.Scores(t.Context())[rank.Finance]
+	if got.Err != "" {
+		t.Fatalf("Err = %q, want none", got.Err)
+	}
+	if v := got.ByModel["vendor-d/model-d"]; v != 61.4 {
+		t.Errorf("ByModel[vendor-d/model-d] = %v, want 61.4", v)
+	}
+}
+
 func TestScoresMissingKey(t *testing.T) {
 	p := provider(t, func(http.ResponseWriter, *http.Request) { t.Error("request sent without key") }, "", nil)
 	if got := p.Scores(t.Context())[rank.Finance]; !strings.Contains(got.Err, "AA_API_KEY not set") {

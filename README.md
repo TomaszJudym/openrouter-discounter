@@ -1,21 +1,20 @@
 # openrouter-discounter
 
 Daily Telegram report of discounted OpenRouter models, ranked per category
-(math, long-context, finance, coding) by free benchmark and popularity
-scores. Runs on GitHub Actions daily at 07:00 JST; presets are also
-repointed every 2 hours in between (no report).
+(math, long-context, coding) by benchmark and popularity scores. Runs on
+GitHub Actions daily at 07:00 JST; presets are also repointed every 6 hours
+in between (no report).
 
 ```text
-tracker (GitHub Actions, daily 07:00 JST; presets-only every 2 h)
+tracker (GitHub Actions, daily 07:00 JST; presets-only every 6 h)
   │
   │ GET  openrouter.ai/api/v1/models                         ← catalog, base prices, AA Intelligence Index
   │ GET  openrouter.ai/api/v1/models/{slug}/endpoints        ← per-provider pricing → discounts
   │ GET  epoch.ai/data/benchmark_data.zip                    ← math, code scores
-  │ GET  artificialanalysis.ai/api/v2/language/models/free   ← finance score
   │ GET  openrouter.ai/api/frontend/v1/rankings/models       ← popularity (long-context)
   │ GET  api.darkbloom.dev/v1/models                         ← Darkbloom-direct prices (optional)
   ▼
-rank top 10 per category (math, long-context, finance, code)
+rank top 10 per category (math, long-context, code)
   │
   ▼
 Telegram ◄── POST api.telegram.org/bot…/sendMessage
@@ -32,16 +31,12 @@ not a fork, or re-enable the daily workflow under Actions after forking.
    variables → Actions):
    - `TELEGRAM_BOT_TOKEN` — bot token from @BotFather
    - `TELEGRAM_CHANNEL_ID` — `@name` or `-100…`
-   - `AA_API_KEY` — free key from artificialanalysis.ai (Insights Platform →
-     API key). Optional; without it, the finance category ranks by discount
-     only. The free tier is enough (the `/free` model list).
    - `OPENROUTER_MANAGEMENT_KEY` — a read-write **management** key from
      openrouter.ai/settings/management-keys; it both reads and writes
      presets (an inference key from openrouter.ai/keys gets
      `401 Invalid management key` on every write). Optional; updates
-     the `admech-math` / `admech-long` / `admech-finance` / `admech-code`
-     / `admech-code-free` / `expensive-long` presets with each category's
-     top 3.
+     the managed presets — `admech-code`, `admech-long`, and the seven
+     `admech-code-<role>` presets — with each category's top 3.
    - `DARKBLOOM_API_KEY` — key from console.darkbloom.dev. Optional; adds
      the Darkbloom-direct price table to the report (see Darkbloom below).
 3. Actions → daily → Run workflow.
@@ -56,8 +51,7 @@ Each category has one score per model, 0–100:
 | category | source | scale |
 | --- | --- | --- |
 | math | Epoch AI — OTIS Mock AIME (`mean_score`) | fraction × 100 |
-| long-context | OpenRouter popularity — tokens over the rankings window | log10, min–max |
-| finance | Artificial Analysis — Finance & Accounting index (free tier) | as published |
+| long-context | OpenRouter popularity — rankings feed | log10, min–max |
 | code, code-free | Epoch AI — WebDev Arena (`Arena Score`, Elo) | min–max over the file |
 
 Ranking:
@@ -72,7 +66,7 @@ Weights live in `internal/rank/weights.go` (`pricePercent`,
 Prices are blended USD per Mtok for one agent request — 30k input tokens,
 80% served from the prompt cache, 1.5k output (half reasoning) — averaged
 over the 4 hours the run's picks stay pinned (`discounts.Horizon`;
-presets are repointed every 2 h, so one missed run is covered). Cache reads bill at
+presets are repointed every 6 h). Cache reads bill at
 `input_cache_read` only on endpoints with implicit caching (no
 `cache_control` breakpoints are assumed; flip `discounts.ExplicitCaching`
 if your client sends them), misses at `max(prompt, input_cache_write)`,
@@ -139,11 +133,13 @@ not refused) and context length are checked per endpoint, not per model.
 
 Shapes live in `internal/rank/needs.go`; tune them to observed usage.
 
-With `OPENROUTER_MANAGEMENT_KEY` set, each run also repoints the OpenRouter presets
-`admech-math`, `admech-long`, `admech-finance`, `admech-code`, and
-`admech-code-free` at the 3 best of the category's top-10 table — the same
-composite ranking as the report (weights.go), scored on
-the category's score. `expensive-long` routes the 3 strongest discounted
+With `OPENROUTER_MANAGEMENT_KEY` set, each run also repoints the managed
+OpenRouter presets — `admech-code`, `admech-long`, and the seven
+`admech-code-<role>` presets — at the 3 best of the category's top-10
+table — the same composite ranking as the report (weights.go), scored on
+the category's score. Legacy slugs (`admech-math`, `admech-code-free`,
+`expensive-long`, `hermes-*`, `strongest-discount-*`)
+stay requestable for the Darkbloom route but are never written. `expensive-long` routes the 3 strongest discounted
 thinking models (catalog AA Intelligence Index, no price ceilings), ordered
 deepest discount first; its pin sets no max_price, so a rate above the
 pinned peak bills instead of rejecting the request. `strongest-discount-half-light` routes to the top-3
@@ -226,7 +222,7 @@ Discount end: a promo `pricing.discount` carries no end time, so it can
 only be detected by rescanning. Each preset's `provider.max_price` caps
 requests at the pinned endpoints' peak rate, so an ended discount never
 bills list price — that model is skipped for the next one in the preset.
-The presets-only reruns every 2 hours (`TRACKER_REPORT=false`, no Telegram)
+The presets-only reruns every 6 hours (`TRACKER_REPORT=false`, no Telegram)
 then replace it. Scheduled time windows (`pricing.overrides`) are known in
 advance and priced over the 4 h Horizon.
 
@@ -447,12 +443,11 @@ is exported in the invoking shell (systemd: the optional `EnvironmentFile`).
 | --- | --- | --- | --- |
 | `OPENROUTER_MANAGEMENT_KEY` | tracker | — | read-write management key; missing only skips the preset updates |
 | `TRACKER_PIPRESETS` | tracker, local-cron | — | pi agent dir; unset (and no `--pi-dir`) skips the pi config emit |
-| `AA_API_KEY` | tracker, pipresets | — | optional finance scores |
 | `DARKBLOOM_API_KEY` | tracker, pipresets | — | optional; Darkbloom-direct prices (report table and preset picks) |
 | `OPENROUTER_BASE_URL` | tracker, pipresets | `https://openrouter.ai/api/v1` | API root override (staging, tests) |
 | `DARKBLOOM_BASE_URL` | tracker, pipresets | `https://api.darkbloom.dev/v1` | API root override (staging, tests) |
 
-### Local cron every 2 h
+### Local cron every 6 h
 
 `scripts/local-cron.sh` is the local stand-in for the GitHub presets rerun:
 it runs the tracker with `TRACKER_REPORT=false` (presets only, no Telegram
@@ -474,7 +469,7 @@ tracker runs with `TRACKER_PIPRESETS` unset (its emit off), then
 Preset repointing is not a dry run, here or in the tracker: the presets are
 repointed either way.
 
-macOS (launchd, `StartInterval` 7200 s, run at load):
+macOS (launchd, `StartInterval` 21600 s, run at load):
 
 ```sh
 sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" \
@@ -483,7 +478,7 @@ sed -e "s#__REPO__#$PWD#g" -e "s#__HOME__#$HOME#g" \
 launchctl bootstrap gui/$(id -u) ~/Library/LaunchAgents/com.openrouter-discounter.plist
 ```
 
-Linux (systemd user units, `OnUnitActiveSec=2h` after a 2 min first run):
+Linux (systemd user units, `OnUnitActiveSec=6h` after a 2 min first run):
 
 ```sh
 mkdir -p ~/.config/systemd/user ~/.config/openrouter-discounter
@@ -496,15 +491,15 @@ systemctl --user enable --now openrouter-discounter.timer
 ```
 
 The timer's first run is 2 minutes after the user manager starts, then every
-2 hours after the previous run finishes; the launchd agent runs at load and
-every 2 hours. Plain cron works too:
+6 hours after the previous run finishes; the launchd agent runs at load and
+every 6 hours. Plain cron works too:
 
 ```cron
-0 */2 * * * $HOME/src/openrouter-discounter/scripts/local-cron.sh 2>>/tmp/openrouter-discounter.log
+0 */6 * * * $HOME/src/openrouter-discounter/scripts/local-cron.sh 2>>/tmp/openrouter-discounter.log
 ```
 
 Refresh cadence: the local cron, launchd agent and systemd timer repoint the
-OpenRouter presets and the pi config every 2 h. They are independent of the
+OpenRouter presets and the pi config every 6 h. They are independent of the
 GitHub Actions schedule and safe to run concurrently with it — every run recomputes from that moment's API prices
 and persists nothing.
 

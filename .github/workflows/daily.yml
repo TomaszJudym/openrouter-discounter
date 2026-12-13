@@ -5,12 +5,11 @@ on:
     # 22:00 UTC = 07:00 JST; JST has no DST, so a fixed cron is exact.
     # Telegram report and presets.
     - cron: '0 22 * * *'
-    # Every 2 h between: presets only (TRACKER_REPORT=false), so a pick
+    # Every 6 h between: presets only (TRACKER_REPORT=false), so a pick
     # whose discount ended is replaced within hours. provider.max_price
     # already stops it billing list price; the rerun restores routing.
-    # Prices average over a 4 h Horizon: one missed run is covered.
     # Off the hour: GitHub delays and drops top-of-hour schedules.
-    - cron: '7 0-20/2 * * *'
+    - cron: '7 0-18/6 * * *'
   push:
     branches:
       - master
@@ -37,11 +36,10 @@ jobs:
         env:
           TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
-          AA_API_KEY: ${{ secrets.AA_API_KEY }}
           OPENROUTER_MANAGEMENT_KEY: ${{ secrets.OPENROUTER_MANAGEMENT_KEY }}
           # optional: Darkbloom-direct prices
           DARKBLOOM_API_KEY: ${{ secrets.DARKBLOOM_API_KEY }}
-          TRACKER_REPORT: ${{ github.event.schedule != '7 0-20/2 * * *' }}
+          TRACKER_REPORT: ${{ github.event.schedule != '7 0-18/6 * * *' }}
         run: |
           go build -o tracker ./cmd/tracker
           ./tracker

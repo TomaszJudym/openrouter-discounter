@@ -216,7 +216,7 @@ func TestUpdatePostsWhenReasoningMissing(t *testing.T) {
 func TestUpdateNoScoredRows(t *testing.T) {
 	rec := &recorder{}
 	c := serverFor(t, rec, nil, http.StatusNotFound)
-	sr := rank.SectorResult{Sector: rank.Finance, Rows: []rank.Row{{ModelID: "a/b"}}}
+	sr := rank.SectorResult{Sector: rank.Math, Rows: []rank.Row{{ModelID: "a/b"}}}
 	updated, err := c.Update(t.Context(), sr)
 	if err != nil || updated {
 		t.Fatalf("Update() = %v, %v, want false, nil (no scored rows)", updated, err)

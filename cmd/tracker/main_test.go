@@ -301,13 +301,13 @@ func TestLogDirect(t *testing.T) {
 		{Sector: rank.HermesLight, Rows: rows("l1", "l2")},
 		// unscored rows route nothing: preset.Picks drops them, so the log
 		// must show an empty pick list, not the raw rows
-		{Sector: rank.Finance, Rows: []rank.Row{{ModelID: "u1", Scored: false}}},
+		{Sector: rank.CodeFree, Rows: []rank.Row{{ModelID: "u1", Scored: false}}},
 	})
 	out := buf.String()
 	want := []string{
 		"darkbloom admech-math: m1, m2, m3",
 		"darkbloom hermes-light: l1, l2",
-		"darkbloom admech-finance: \n",
+		"darkbloom admech-code-free: \n",
 	}
 	for _, w := range want {
 		if !strings.Contains(out, w) {
@@ -333,13 +333,13 @@ func TestLogPicks(t *testing.T) {
 		{Sector: rank.HermesLight, Rows: rows("l1", "l2")},
 		// unscored rows route nothing: preset.Picks drops them, so the log
 		// must show an empty pick list, not the raw rows
-		{Sector: rank.Finance, Rows: []rank.Row{{ModelID: "u1", Scored: false}}},
+		{Sector: rank.CodeFree, Rows: []rank.Row{{ModelID: "u1", Scored: false}}},
 	})
 	out := buf.String()
 	want := []string{
 		"openrouter admech-math: m1, m2, m3",
 		"openrouter hermes-light: l1, l2",
-		"openrouter admech-finance: \n",
+		"openrouter admech-code-free: \n",
 	}
 	for _, w := range want {
 		if !strings.Contains(out, w) {
@@ -436,7 +436,7 @@ func TestUpdatePresetsReportsFailures(t *testing.T) {
 		t.Fatal("updatePresets: nil error, want the joined failure so the run exits nonzero")
 	}
 	msg := err.Error()
-	if !strings.Contains(msg, "1 of 8 preset updates failed") || !strings.Contains(msg, "preset admech-code-oracle") {
+	if !strings.Contains(msg, "1 of 9 preset updates failed") || !strings.Contains(msg, "preset admech-code-oracle") {
 		t.Errorf("error = %q, want the failed count and slug", msg)
 	}
 	if s.requests() != 4 {
@@ -448,7 +448,7 @@ func TestUpdatePresetsReportsFailures(t *testing.T) {
 }
 
 // TestUpdatePresetsOnlyManagedSlugs: a run carrying every report and legacy
-// preset sector still writes only the seven preset.ManagedSlugs entries.
+// preset sector still writes only the preset.ManagedSlugs entries.
 func TestUpdatePresetsOnlyManagedSlugs(t *testing.T) {
 	t.Setenv("OPENROUTER_MANAGEMENT_KEY", "or-mgmt-key")
 	script := map[string]stubReply{}
@@ -458,16 +458,16 @@ func TestUpdatePresetsOnlyManagedSlugs(t *testing.T) {
 	}
 	s, hc := newStubAPI(t, script)
 	managed := map[rank.Sector]bool{
-		rank.Code: true, rank.AdmechOracle: true, rank.AdmechReviewer: true,
+		rank.Code: true, rank.LCR: true, rank.AdmechOracle: true, rank.AdmechReviewer: true,
 		rank.AdmechResearcher: true, rank.AdmechAuditor: true,
 		rank.AdmechDelegate: true, rank.AdmechScout: true, rank.AdmechVision: true,
 	}
 	sectors := []rank.SectorResult{
 		{Sector: rank.Math, Rows: []rank.Row{{ModelID: "v/math", Scored: true}}},
-		{Sector: rank.Finance, Rows: []rank.Row{{ModelID: "v/fin", Scored: true}}},
 		{Sector: rank.ExpensiveLong, Rows: []rank.Row{{ModelID: "v/long", Scored: true}}},
 		{Sector: rank.HermesLight, Rows: []rank.Row{{ModelID: "v/light", Scored: true}}},
 		{Sector: rank.Code, Rows: []rank.Row{{ModelID: "v/code", Scored: true}}},
+		{Sector: rank.LCR, Rows: []rank.Row{{ModelID: "v/lcr", Scored: true}}},
 		{Sector: rank.AdmechOracle, Rows: []rank.Row{{ModelID: "v/oracle", Scored: true}}},
 		{Sector: rank.AdmechReviewer, Rows: []rank.Row{{ModelID: "v/reviewer", Scored: true}}},
 		{Sector: rank.AdmechResearcher, Rows: []rank.Row{{ModelID: "v/researcher", Scored: true}}},

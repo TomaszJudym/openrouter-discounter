@@ -61,7 +61,7 @@ func TestRankScoredOrderingAndUnscoredLast(t *testing.T) {
 
 func TestRankPriceOnlyFallbackOnProviderError(t *testing.T) {
 	const msg = "429 rate limit, retries exhausted"
-	p := fakeProvider{errs: map[Sector]string{Math: msg, LCR: msg, Finance: msg, Code: msg, CodeFree: msg}}
+	p := fakeProvider{errs: map[Sector]string{Math: msg, LCR: msg, Code: msg, CodeFree: msg}}
 	res := Rank(t.Context(), discs(), nil, p)
 	for _, sr := range res.Sectors {
 		if sr.Err != msg || sr.Source != src {
@@ -129,7 +129,7 @@ func TestCodeFreeRankedByScore(t *testing.T) {
 		},
 	}}
 	res := Rank(t.Context(), nil, free, p)
-	cf := res.Sectors[4]
+	cf := res.Sectors[3]
 	if cf.Sector != CodeFree {
 		t.Fatalf("sector = %s, want code-free", cf.Sector)
 	}
@@ -167,7 +167,7 @@ func freeOf(ids ...string) []FreeModel {
 func TestCodeFreeToolsFirst(t *testing.T) {
 	free := []FreeModel{{ID: "a/strong:free"}, {ID: "b/weak:free", Tools: true}, {ID: "c/unscored:free", Tools: true}, {ID: "d/unscored:free"}}
 	p := fakeProvider{scores: map[Sector]map[string]float64{CodeFree: {"a/strong:free": 90, "b/weak:free": 10}}}
-	cf := Rank(t.Context(), nil, free, p).Sectors[4]
+	cf := Rank(t.Context(), nil, free, p).Sectors[3]
 	want := []string{"b/weak:free", "a/strong:free", "c/unscored:free", "d/unscored:free"}
 	if ids := idsOf(cf.Rows); !slices.Equal(ids, want) {
 		t.Errorf("order = %v, want %v (scored first, tools first within)", ids, want)
@@ -177,7 +177,7 @@ func TestCodeFreeToolsFirst(t *testing.T) {
 func TestCodeFreeNoScoresFallback(t *testing.T) {
 	free := freeOf("z/model-z:free", "a/model-a:free")
 	res := Rank(t.Context(), nil, free, fakeProvider{})
-	cf := res.Sectors[4]
+	cf := res.Sectors[3]
 	if cf.Err != noScoresMessage {
 		t.Errorf("Err = %q, want %q", cf.Err, noScoresMessage)
 	}
@@ -196,7 +196,7 @@ func TestCodeFreeTopTenCap(t *testing.T) {
 		free[i] = FreeModel{ID: string(rune('a'+i)) + "/m:free"}
 	}
 	res := Rank(t.Context(), nil, free, fakeProvider{})
-	cf := res.Sectors[4]
+	cf := res.Sectors[3]
 	if len(cf.Rows) != 10 {
 		t.Errorf("code-free rows = %d, want 10", len(cf.Rows))
 	}
@@ -205,7 +205,7 @@ func TestCodeFreeTopTenCap(t *testing.T) {
 func TestCodeFreeSourceError(t *testing.T) {
 	p := fakeProvider{errs: map[Sector]string{CodeFree: "Epoch down"}}
 	res := Rank(t.Context(), nil, freeOf("a/b:free"), p)
-	cf := res.Sectors[4]
+	cf := res.Sectors[3]
 	if cf.Err != "Epoch down" || cf.Source != src {
 		t.Errorf("Err/Source = %q/%q, want Epoch down/%s", cf.Err, cf.Source, src)
 	}
@@ -215,14 +215,14 @@ func TestProvidersMergeFirstWins(t *testing.T) {
 	first := fakeProvider{scores: map[Sector]map[string]float64{Math: {"a/model-a": 1}}}
 	second := fakeProvider{
 		scores: map[Sector]map[string]float64{Math: {"a/model-a": 2}},
-		errs:   map[Sector]string{Finance: "AA down"},
+		errs:   map[Sector]string{Code: "Epoch down"},
 	}
 	got := Providers{first, second}.Scores(t.Context())
 	if got[Math].ByModel["a/model-a"] != 1 {
 		t.Errorf("Math = %v, want first provider's 1", got[Math].ByModel)
 	}
-	if got[Finance].Err != "AA down" {
-		t.Errorf("Finance Err = %q, want AA down", got[Finance].Err)
+	if got[Code].Err != "Epoch down" {
+		t.Errorf("Code Err = %q, want Epoch down", got[Code].Err)
 	}
 }
 
@@ -476,7 +476,7 @@ func TestGlobalCompositeUnchanged(t *testing.T) {
 	if got := roleValue(HermesReview, byDiscount, r, 0); got != composite(r) {
 		t.Errorf("hermes byDiscount roleValue = %v, want composite %v", got, composite(r))
 	}
-	// global 75/25 (pinned): a = 67.5+2.5 = 70, b = 30+12.5 = 42.5 → a first;
+	// global 75/25 (pinned by TestMain): a = 67.5+2.5 = 70, b = 30+12.5 = 42.5 → a first;
 	// the persona pair would put b first (26 vs 48).
 	p := fakeProvider{scores: map[Sector]map[string]float64{Math: {"a/smart": 90, "b/cheap": 40}}}
 	ds := []discounts.Discount{{ModelID: "b/cheap", Pct: -50}, {ModelID: "a/smart", Pct: -10}}
@@ -520,7 +520,7 @@ func TestSelectFreeDiscoRequiresWebSearch(t *testing.T) {
 	if ids := idsOf(got.Rows); !slices.Equal(ids, []string{"b/tools:free", "d/native:free"}) {
 		t.Errorf("order = %v, want web-search models only, tools first", ids)
 	}
-	cf := Rank(t.Context(), nil, TextFree(freeIDs, models), fakeProvider{}).Sectors[4]
+	cf := Rank(t.Context(), nil, TextFree(freeIDs, models), fakeProvider{}).Sectors[3]
 	if ids := idsOf(cf.Rows); !slices.Equal(ids, []string{"b/tools:free", "d/native:free"}) {
 		t.Errorf("CodeFree rows = %v, want web-search models only", ids)
 	}

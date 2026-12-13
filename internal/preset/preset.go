@@ -108,7 +108,6 @@ func persona(prompt string, maxTokens int) presetSpec {
 var specs = map[rank.Sector]presetSpec{
 	rank.Math:          {systemPrompt: systemPrompt, reasoningEnabled: false},
 	rank.LCR:           {systemPrompt: systemPrompt, reasoningEnabled: false},
-	rank.Finance:       {systemPrompt: systemPrompt, reasoningEnabled: false},
 	rank.Code:          {systemPrompt: systemPrompt, reasoningEnabled: false},
 	rank.CodeFree:      {systemPrompt: systemPrompt, reasoningEnabled: false},
 	rank.ExpensiveLong: {systemPrompt: systemPrompt, reasoningEnabled: false},
@@ -149,7 +148,6 @@ func effortFor(spec presetSpec) string {
 var Slugs = map[rank.Sector]string{
 	rank.Math:                          "admech-math",
 	rank.LCR:                           "admech-long",
-	rank.Finance:                       "admech-finance",
 	rank.Code:                          "admech-code",
 	rank.CodeFree:                      "admech-code-free",
 	rank.ExpensiveLong:                 "expensive-long",
@@ -173,12 +171,13 @@ var Slugs = map[rank.Sector]string{
 }
 
 // ManagedSlugs are the preset slugs the update path may write: the admech
-// presets (admech-code worker plus the seven admech-code role presets).
-// Everything else in Slugs stays for the Darkbloom route's `Request` lookups
-// but is not updated by the run.
+// presets (the admech-code and admech-long workers plus the seven
+// admech-code role presets). Everything else in Slugs stays for the
+// Darkbloom route's `Request` lookups but is not updated by the run.
 func ManagedSlugs() []string {
 	return []string{
 		"admech-code",
+		"admech-long",
 		"admech-code-oracle",
 		"admech-code-reviewer",
 		"admech-code-researcher",

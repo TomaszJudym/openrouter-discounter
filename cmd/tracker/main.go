@@ -74,7 +74,6 @@ func run() error {
 	now := time.Now()
 
 	res, err := pipeline.Run(ctx, hc, pipeline.Keys{
-		AA:        os.Getenv("AA_API_KEY"),
 		Darkbloom: os.Getenv("DARKBLOOM_API_KEY"),
 	}, now)
 	if err != nil {

@@ -14,7 +14,7 @@
 //	--dry-run  print what would change, write nothing
 //
 // Environment: DARKBLOOM_API_KEY optional (no key: every pick routes to
-// openrouter), AA_API_KEY optional (finance scores), OPENROUTER_BASE_URL and
+// openrouter), OPENROUTER_BASE_URL and
 // DARKBLOOM_BASE_URL optional (default the production roots; override for a
 // staging stack or a local end-to-end test). No
 // other key is read: the written API key is the "$OPENROUTER_API_KEY"
@@ -62,7 +62,6 @@ func run() error {
 	ctx, cancel := context.WithTimeout(context.Background(), runTimeout)
 	defer cancel()
 	res, err := pipeline.Run(ctx, hc, pipeline.Keys{
-		AA:        os.Getenv("AA_API_KEY"),
 		Darkbloom: os.Getenv("DARKBLOOM_API_KEY"),
 	}, time.Now())
 	if err != nil {

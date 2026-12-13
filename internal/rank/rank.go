@@ -19,7 +19,6 @@ type Sector string
 const (
 	Math                          Sector = "math"
 	LCR                           Sector = "long-context-reasoning"
-	Finance                       Sector = "finance"
 	Code                          Sector = "code"
 	CodeFree                      Sector = "code-free"
 	ExpensiveLong                 Sector = "expensive-long"
@@ -34,7 +33,6 @@ const (
 var labels = map[Sector]string{
 	Math:                          "MATH — top 10 discounted (Epoch OTIS Mock AIME)",
 	LCR:                           "LONG-CONTEXT — top 10 discounted (OpenRouter popularity)",
-	Finance:                       "FINANCE — top 10 discounted (AA Finance & Accounting)",
 	Code:                          "CODE — top 10 discounted (Epoch WebDev Arena)",
 	CodeFree:                      "CODE-FREE — top 10 free coding models (Epoch WebDev Arena)",
 	ExpensiveLong:                 "EXPENSIVE-LONG — top 3 strongest thinking discounted",
@@ -58,7 +56,7 @@ func (s Sector) Label() string {
 }
 
 // Sectors lists the ranked sectors in report order.
-var Sectors = []Sector{Math, LCR, Finance, Code, CodeFree}
+var Sectors = []Sector{Math, LCR, Code, CodeFree}
 
 // Row is one ranked model. Price and Was are blended USD per Mtok; Pct is
 // negative for a discount. Provider names the priced endpoint, empty when

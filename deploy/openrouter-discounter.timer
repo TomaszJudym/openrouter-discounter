@@ -1,11 +1,11 @@
 [Unit]
-Description=Re-run the local OpenRouter discount cron every 2 h
+Description=Re-run the local OpenRouter discount cron every 6 h
 
 [Timer]
-# First run shortly after the user manager starts, then 2 h after each run
+# First run shortly after the user manager starts, then 6 h after each run
 # finishes, so a slow run is never stacked on itself.
 OnActiveSec=2min
-OnUnitActiveSec=2h
+OnUnitActiveSec=6h
 Unit=openrouter-discounter.service
 
 [Install]

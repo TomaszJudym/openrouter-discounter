@@ -25,8 +25,8 @@ func scoredResult() rank.Result {
 				{ModelID: "qwen/qwen3-235b-a22b", Price: 0.09, Was: 0.18, Pct: -50},
 			},
 		}, {
-			Sector: rank.Finance,
-			Source: "Artificial Analysis",
+			Sector: rank.LCR,
+			Source: "OpenRouter rankings",
 			Err:    "429 rate limit, retries exhausted",
 			Rows: []rank.Row{
 				{ModelID: "google/gemini-2.5-pro", Price: 0.65, Was: 1.30, Pct: -50},
@@ -48,8 +48,8 @@ func TestMessagesLayoutAndAlignment(t *testing.T) {
 	}
 	for _, want := range []string{
 		"MATH — top 10 discounted (Epoch OTIS Mock AIME)",
-		"FINANCE — top 10 discounted (AA Finance &amp; Accounting)",
-		"⚠️ scored only by price — Artificial Analysis error: 429 rate limit, retries exhausted",
+		"LONG-CONTEXT — top 10 discounted (OpenRouter popularity)",
+		"⚠️ scored only by price — OpenRouter rankings error: 429 rate limit, retries exhausted",
 		"prices: 4h-avg blended $/Mtok, 30k in (80% cached) + 1.5k out",
 		"#  model                    provider        was→now      Δ% score",
 		"1  deepseek/deepseek-chat   GMICloud      0.280→0.140   -50  68.2",
@@ -194,7 +194,7 @@ func TestMessagesNoticeEscaped(t *testing.T) {
 func TestMessagesNoticeOnlyOnFailedSector(t *testing.T) {
 	m := Messages(scoredResult(), noon())[0]
 	if n := strings.Count(m, noticePrefix); n != 1 {
-		t.Errorf("notice count = %d, want 1 (Finance only):\n%s", n, m)
+		t.Errorf("notice count = %d, want 1 (failed sector only):\n%s", n, m)
 	}
 }
 
@@ -204,8 +204,8 @@ func TestMessagesSplitAboveLimit(t *testing.T) {
 	}
 	res := rank.Result{
 		Sectors: []rank.SectorResult{
-			failed(rank.Math), failed(rank.LCR), failed(rank.Finance),
-			failed(rank.Math), failed(rank.LCR), failed(rank.Finance),
+			failed(rank.Math), failed(rank.LCR), failed(rank.Code),
+			failed(rank.Math), failed(rank.LCR), failed(rank.CodeFree),
 		},
 	}
 	msgs := Messages(res, noon())
@@ -237,7 +237,7 @@ func TestMessagesSplitCountsRunes(t *testing.T) {
 		return rank.SectorResult{Sector: s, Rows: rows}
 	}
 	res := rank.Result{Sectors: []rank.SectorResult{
-		sector(rank.Math), sector(rank.LCR), sector(rank.Finance), sector(rank.Code),
+		sector(rank.Math), sector(rank.LCR), sector(rank.CodeFree), sector(rank.Code),
 		sector(rank.Math),
 	}}
 	msgs := Messages(res, noon())
@@ -268,7 +268,7 @@ func TestNoDiscountsMessage(t *testing.T) {
 }
 
 func manyRows() []rank.Row {
-	rows := make([]rank.Row, 10)
+	rows := make([]rank.Row, 12)
 	for i := range rows {
 		rows[i] = rank.Row{
 			ModelID: "vendor/model-with-a-long-name-" + string(rune('a'+i)),
@@ -353,8 +353,8 @@ func TestMessagesSplitIncludesDarkbloomDirect(t *testing.T) {
 	}
 	res := rank.Result{
 		Sectors: []rank.SectorResult{
-			failed(rank.Math), failed(rank.LCR), failed(rank.Finance),
-			failed(rank.Math), failed(rank.LCR), failed(rank.Finance),
+			failed(rank.Math), failed(rank.LCR), failed(rank.Code),
+			failed(rank.Math), failed(rank.LCR), failed(rank.CodeFree),
 			directSector(manyDirectRows()),
 		},
 	}

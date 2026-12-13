@@ -9,7 +9,7 @@ import (
 )
 
 // admechSectors lists the seven admech-code role sectors in ManagedSlugs
-// order after the admech-code worker preset.
+// order after the admech-code and admech-long worker presets.
 var admechSectors = []rank.Sector{
 	admechOracle, admechReviewer, admechResearcher,
 	admechAuditor, admechDelegate, admechScout, admechVision,
@@ -18,6 +18,7 @@ var admechSectors = []rank.Sector{
 func TestManagedSlugsExact(t *testing.T) {
 	want := []string{
 		"admech-code",
+		"admech-long",
 		"admech-code-oracle",
 		"admech-code-reviewer",
 		"admech-code-researcher",
@@ -98,7 +99,7 @@ func TestUpdateManagedUnknownSector(t *testing.T) {
 func TestUpdateManagedUpdatesOnlyManagedSlugs(t *testing.T) {
 	rec := &recorder{}
 	c := serverFor(t, rec, nil, 404)
-	secs := append([]rank.Sector{rank.Code}, admechSectors...)
+	secs := append([]rank.Sector{rank.Code, rank.LCR}, admechSectors...)
 	for _, sec := range secs {
 		rows := []rank.Row{
 			{ModelID: "z-ai/glm-4.7", Score: 95, Scored: true},
@@ -127,6 +128,7 @@ func TestUpdateManagedUpdatesOnlyManagedSlugs(t *testing.T) {
 func TestRequestManagedSlugs(t *testing.T) {
 	efforts := map[string]string{
 		"admech-code":            "max",
+		"admech-long":            "max",
 		"admech-code-oracle":     "high",
 		"admech-code-reviewer":   "high",
 		"admech-code-researcher": "medium",

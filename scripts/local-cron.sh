@@ -1,12 +1,12 @@
 #!/bin/sh
 # Local stand-in for the GitHub Actions presets reruns: repoint the OpenRouter
-# presets and the local pi agent at today's best deals. Schedule it every 2 h
+# presets and the local pi agent at today's best deals. Schedule it every 6 h
 # with cron, launchd (deploy/com.openrouter-discounter.plist) or a systemd
 # user timer (deploy/openrouter-discounter.service + .timer).
 #
 # All output goes to stderr: a scheduler's stdout may be a report channel, and
 # a half-line there is worse than none. Secrets come from the environment
-# only (OPENROUTER_MANAGEMENT_KEY, AA_API_KEY, DARKBLOOM_API_KEY); nothing is
+# only (OPENROUTER_MANAGEMENT_KEY, DARKBLOOM_API_KEY); nothing is
 # printed, written or committed. TRACKER_REPORT=false makes the tracker run
 # presets-only: no Telegram secrets and no message.
 #
@@ -23,12 +23,12 @@ set -eu
 
 # Secrets live in the interactive shell config; a scheduler's environment
 # usually lacks them. Source ~/.zshrc inside a real zsh so its syntax is
-# honoured, and bring back only the four keys the tracker needs. Existing
+# honoured, and bring back only the three keys the tracker needs. Existing
 # environment values win, so a dedicated env file (systemd EnvironmentFile)
 # can override this.
 if command -v zsh >/dev/null 2>&1; then
 	# shellcheck disable=SC2016
-	eval "$(zsh -c 'source ~/.zshrc >/dev/null 2>&1; for v in OPENROUTER_MANAGEMENT_API_KEY OPENROUTER_API_KEY DARKBLOOM_API_KEY AA_API_KEY; do typeset -p $v 2>/dev/null; done' 2>/dev/null | sed 's/^typeset /export /')" || true
+	eval "$(zsh -c 'source ~/.zshrc >/dev/null 2>&1; for v in OPENROUTER_MANAGEMENT_API_KEY OPENROUTER_API_KEY DARKBLOOM_API_KEY; do typeset -p $v 2>/dev/null; done' 2>/dev/null | sed 's/^typeset /export /')" || true
 fi
 # The tracker reads OPENROUTER_MANAGEMENT_KEY; ~/.zshrc historically exports
 # OPENROUTER_MANAGEMENT_API_KEY. Map whichever name is present.

@@ -14,9 +14,11 @@ import (
 )
 
 // managedSectors are the rank sectors behind preset.ManagedSlugs, in slug
-// order: the worker's code sector first, then the seven admech-code roles.
+// order: the code and long-context workers first, then the seven
+// admech-code roles.
 var managedSectors = []string{
 	"code",
+	"long-context-reasoning",
 	"admech-code-oracle",
 	"admech-code-reviewer",
 	"admech-code-researcher",

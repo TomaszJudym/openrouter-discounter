@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/tomaszjudym/openrouter-discounter/internal/aa"
 	"github.com/tomaszjudym/openrouter-discounter/internal/darkbloom"
 	"github.com/tomaszjudym/openrouter-discounter/internal/discounts"
 	"github.com/tomaszjudym/openrouter-discounter/internal/epoch"
@@ -29,7 +28,6 @@ const scoreTimeout = 90 * time.Second
 
 // Keys are the optional API keys; an empty key degrades its source only.
 type Keys struct {
-	AA        string // Artificial Analysis: finance sector
 	Darkbloom string // Darkbloom /v1/models: the direct side
 }
 
@@ -92,7 +90,7 @@ func Run(ctx context.Context, hc *http.Client, keys Keys, now time.Time) (Result
 	// failure with no OpenRouter discounts reports the error alone.
 	var scores map[rank.Sector]rank.SectorScores
 	if len(discs) > 0 || len(directPriced) > 0 {
-		scores = fetchScores(ctx, hc, models, keys.AA)
+		scores = fetchScores(ctx, hc, models)
 	}
 	intel := intelligence(models)
 	if len(intel) == 0 {
@@ -178,9 +176,8 @@ func direct(ctx context.Context, hc *http.Client, key string, models []discounts
 }
 
 // fetchScores fetches every sector's scores — Epoch AI (math, code),
-// Artificial Analysis (finance), OpenRouter popularity (long context) —
-// concurrently under scoreTimeout.
-func fetchScores(ctx context.Context, hc *http.Client, models []discounts.Model, aaKey string) map[rank.Sector]rank.SectorScores {
+// OpenRouter popularity (long-context) — concurrently under scoreTimeout.
+func fetchScores(ctx context.Context, hc *http.Client, models []discounts.Model) map[rank.Sector]rank.SectorScores {
 	ids := make([]string, len(models))
 	for i, m := range models {
 		ids[i] = m.ID
@@ -196,7 +193,6 @@ func fetchScores(ctx context.Context, hc *http.Client, models []discounts.Model,
 			Sectors:  []rank.Sector{rank.Code, rank.CodeFree},
 			Fallback: codingIndex(models),
 		},
-		aa.New(g, aaKey, ids),
 		popularity.New(g, models, rank.LCR),
 	}
 	return prov.Scores(ctx)

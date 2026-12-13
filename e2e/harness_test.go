@@ -61,7 +61,7 @@ func runMain(m *testing.M) int {
 // pi-subagents (PI_SUBAGENT_CHILD disables delegation) and its proxies to
 // every child.
 var scrubPrefixes = []string{
-	"PI_", "AI_AGENT=", "OPENROUTER_", "DARKBLOOM_", "AA_API_KEY=",
+	"PI_", "AI_AGENT=", "OPENROUTER_", "DARKBLOOM_",
 	"HTTP_PROXY=", "HTTPS_PROXY=", "http_proxy=", "https_proxy=",
 	"NO_PROXY=", "no_proxy=", "SSL_CERT_FILE=",
 }

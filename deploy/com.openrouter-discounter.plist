@@ -14,9 +14,9 @@
 		<string>/bin/sh</string>
 		<string>__REPO__/scripts/local-cron.sh</string>
 	</array>
-	<!-- 2 h, the GitHub Actions presets-rerun cadence. -->
+	<!-- 6 h, the GitHub Actions presets-rerun cadence. -->
 	<key>StartInterval</key>
-	<integer>7200</integer>
+	<integer>21600</integer>
 	<key>RunAtLoad</key>
 	<true/>
 	<key>StandardOutPath</key>

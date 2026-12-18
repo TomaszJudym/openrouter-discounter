@@ -161,7 +161,9 @@ pub struct Pools<'a> {
     pub free: Vec<Candidate<'a>>,
 }
 
-/// Top-10 paid and free pools by volume (ties: id ascending).
+/// Top-10 paid and free pools. Families (dated snapshots sharing a canonical
+/// base) are ranked by their most popular member; inside a family, newer
+/// snapshots beat older ones. Remaining ties: volume desc, then id ascending.
 pub fn pools<'a>(models: &'a [Model], vols: &HashMap<String, f64>) -> Pools<'a> {
     let mut p = Pools::default();
     for m in models {
@@ -184,10 +186,44 @@ pub fn pools<'a>(models: &'a [Model], vols: &HashMap<String, f64>) -> Pools<'a> 
         }
     }
     for pool in [&mut p.paid, &mut p.free] {
-        pool.sort_by(|a, b| b.volume.total_cmp(&a.volume).then_with(|| a.model.id.cmp(&b.model.id)));
+        let mut family_volume: HashMap<String, f64> = HashMap::new();
+        for c in pool.iter() {
+            let (family, _) = release_info(c.model);
+            family_volume
+                .entry(family)
+                .and_modify(|v| *v = v.max(c.volume))
+                .or_insert(c.volume);
+        }
+        pool.sort_by(|a, b| {
+            let (family_a, date_a) = release_info(a.model);
+            let (family_b, date_b) = release_info(b.model);
+            let pop_a = family_volume.get(&family_a).copied().unwrap_or(0.0);
+            let pop_b = family_volume.get(&family_b).copied().unwrap_or(0.0);
+            pop_b
+                .total_cmp(&pop_a)
+                .then_with(|| date_b.cmp(&date_a))
+                .then_with(|| b.volume.total_cmp(&a.volume))
+                .then_with(|| a.model.id.cmp(&b.model.id))
+        });
         pool.truncate(POOL_SIZE);
     }
     p
+}
+
+/// The canonical base and trailing `-YYYYMMDD` release date, or date 0.
+fn release_info(model: &Model) -> (String, u32) {
+    let slug = model
+        .canonical_slug
+        .as_deref()
+        .unwrap_or_else(|| model.id.split_once(':').map_or(model.id.as_str(), |(base, _)| base));
+    if let Some((family, tail)) = slug.rsplit_once('-')
+        && tail.len() == 8
+        && tail.bytes().all(|b| b.is_ascii_digit())
+        && let Ok(date) = tail.parse::<u32>()
+    {
+        return (family.to_string(), date);
+    }
+    (slug.to_string(), 0)
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -362,6 +398,57 @@ mod tests {
         assert_eq!(got.len(), 10);
         assert_eq!(&got[..3], ["m/00", "m/11", "m/10"]);
         assert_eq!(got[9], "m/03");
+    }
+
+    #[test]
+    fn newer_snapshot_wins_within_family() {
+        let dated = |id: &str, slug: &str| model(id, "0.000001", "0.000001", json!({"canonical_slug": slug}));
+        let ms = vec![
+            dated("vendor/fam-20261017", "vendor/fam-20261017"),
+            dated("vendor/fam-20261214", "vendor/fam-20261214"),
+            dated("vendor/fam", "vendor/fam-20260910"),
+            dated("other/model-20261215", "other/model-20261215"),
+            dated("third/model", "third/model"),
+        ];
+        let v = vols(&[
+            ("vendor/fam-20261017", 100.0),
+            ("vendor/fam-20261214", 50.0),
+            ("vendor/fam", 10.0),
+            ("other/model-20261215", 30.0),
+            ("third/model", 20.0),
+        ]);
+        assert_eq!(
+            ids(&pools(&ms, &v).paid),
+            [
+                "vendor/fam-20261214",
+                "vendor/fam-20261017",
+                "vendor/fam",
+                "other/model-20261215",
+                "third/model"
+            ]
+        );
+    }
+
+    #[test]
+    fn release_info_parses_only_trailing_dates() {
+        let m = |id: &str, slug: Option<&str>| Model {
+            id: id.to_string(),
+            canonical_slug: slug.map(str::to_string),
+            context_length: None,
+            supported_parameters: None,
+            reasoning: None,
+            architecture: None,
+            top_provider: None,
+            pricing: None,
+        };
+        assert_eq!(
+            release_info(&m("x/y:free", Some("x/y-20261214"))),
+            ("x/y".into(), 20261214)
+        );
+        assert_eq!(release_info(&m("x/y-20261214:tee", None)), ("x/y".into(), 20261214));
+        assert_eq!(release_info(&m("x/y", Some("x/y-202612"))), ("x/y-202612".into(), 0));
+        assert_eq!(release_info(&m("x/y-2026121x", None)), ("x/y-2026121x".into(), 0));
+        assert_eq!(release_info(&m("x/y", None)), ("x/y".into(), 0));
     }
 
     fn filter_pool() -> Vec<Model> {

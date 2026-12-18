@@ -7,7 +7,7 @@ Each run reads the OpenRouter model catalog and the OpenRouter popularity rankin
 1. Fetch `GET /api/v1/models` and `GET /api/frontend/v1/rankings/models`. If either fails, the run exits nonzero and writes nothing.
 2. Join rankings to the catalog on `(canonical_slug, variant)`. The variant is the part of the id after `:`, or `standard` if there is none. A row's volume is `rankingMetricValue`, or prompt + completion tokens when that is ≤ 0. Volumes are summed per catalog id.
 3. Drop `:batch` ids, models without text output, models without popularity volume, and models with a negative or unparseable price (for example routers listing `-1`).
-4. **Paid pool:** ids not ending in `:free` with prompt < $5/Mtok and completion < $8/Mtok. **Free pool:** `:free` ids whose prices are both 0. Each pool is sorted by volume (ties broken by id) and cut to the top 10.
+4. **Paid pool:** ids not ending in `:free` with prompt < $5/Mtok and completion < $8/Mtok. **Free pool:** `:free` ids whose prices are both 0. Each pool is ranked by model-family popularity (the family's highest volume), and within a family by the trailing `-YYYYMMDD` date in the canonical slug (newer first; undated last); remaining ties break by volume, then id. Each pool is cut to the top 10.
 5. For each preset, walk its pool in order and take the first 3 models that pass its filter. If no model passes, the preset is left untouched (`skipped: no candidates`).
 
 ## Presets

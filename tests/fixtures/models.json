@@ -1,0 +1,544 @@
+{
+ "data": [
+  {
+   "id": "alpha/long-tools",
+   "canonical_slug": "alpha/long-tools-20261201",
+   "name": "alpha/long-tools",
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000001",
+    "completion": "0.000002"
+   },
+   "top_provider": {
+    "context_length": 262144,
+    "max_completion_tokens": 131072,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "beta/coder",
+   "canonical_slug": "beta/coder-1",
+   "name": "beta/coder",
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000005",
+    "completion": "0.0000015"
+   },
+   "top_provider": {
+    "context_length": 131072,
+    "max_completion_tokens": 32768,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "tools",
+    "max_tokens"
+   ],
+   "reasoning": null
+  },
+  {
+   "id": "gamma/persona",
+   "canonical_slug": "gamma/persona-1",
+   "name": "gamma/persona",
+   "context_length": 128000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000002",
+    "completion": "0.000006"
+   },
+   "top_provider": {
+    "context_length": 128000,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "tools",
+    "max_tokens"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "delta/long",
+   "canonical_slug": "delta/long-1",
+   "name": "delta/long",
+   "context_length": 1000000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000003",
+    "completion": "0.0000009"
+   },
+   "top_provider": {
+    "context_length": 1000000,
+    "max_completion_tokens": 65536,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens"
+   ],
+   "reasoning": null
+  },
+  {
+   "id": "eps/pricey",
+   "canonical_slug": "eps/pricey-1",
+   "name": "eps/pricey",
+   "context_length": 400000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000005",
+    "completion": "0.00002"
+   },
+   "top_provider": {
+    "context_length": 400000,
+    "max_completion_tokens": 128000,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "openrouter/auto",
+   "canonical_slug": "openrouter/auto",
+   "name": "openrouter/auto",
+   "context_length": 2000000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "-1",
+    "completion": "-1"
+   },
+   "top_provider": {
+    "context_length": 2000000,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": null
+  },
+  {
+   "id": "zeta/painter",
+   "canonical_slug": "zeta/painter-1",
+   "name": "zeta/painter",
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "image"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000001",
+    "completion": "0.000004"
+   },
+   "top_provider": {
+    "context_length": 32768,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [],
+   "reasoning": null
+  },
+  {
+   "id": "eta/small-out",
+   "canonical_slug": "eta/small-out-1",
+   "name": "eta/small-out",
+   "context_length": 200000,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000001",
+    "completion": "0.000001"
+   },
+   "top_provider": {
+    "context_length": 200000,
+    "max_completion_tokens": 8192,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "theta/thinker:thinking",
+   "canonical_slug": "theta/thinker-1",
+   "name": "theta/thinker:thinking",
+   "context_length": 131072,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000003",
+    "completion": "0.000007"
+   },
+   "top_provider": {
+    "context_length": 131072,
+    "max_completion_tokens": 65536,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "alpha/long-tools:batch",
+   "canonical_slug": "alpha/long-tools-20261201",
+   "name": "alpha/long-tools:batch",
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000005",
+    "completion": "0.000001"
+   },
+   "top_provider": {
+    "context_length": 262144,
+    "max_completion_tokens": 131072,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "iota/alias",
+   "canonical_slug": "alpha/long-tools-20261201",
+   "name": "iota/alias",
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.000001",
+    "completion": "0.000002"
+   },
+   "top_provider": {
+    "context_length": 32768,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens"
+   ],
+   "reasoning": null
+  },
+  {
+   "id": "kappa/unranked",
+   "canonical_slug": "kappa/unranked-1",
+   "name": "kappa/unranked",
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0.0000001"
+   },
+   "top_provider": {
+    "context_length": 262144,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "alpha/long-tools:free",
+   "canonical_slug": "alpha/long-tools-20261201",
+   "name": "alpha/long-tools:free",
+   "context_length": 262144,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 262144,
+    "max_completion_tokens": 16384,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "lambda/tiny:free",
+   "canonical_slug": "lambda/tiny-1",
+   "name": "lambda/tiny:free",
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 32768,
+    "max_completion_tokens": 4096,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  },
+  {
+   "id": "mu/notfree:free",
+   "canonical_slug": "mu/notfree-1",
+   "name": "mu/notfree:free",
+   "context_length": 32768,
+   "architecture": {
+    "modality": "text->text",
+    "input_modalities": [
+     "text"
+    ],
+    "output_modalities": [
+     "text"
+    ]
+   },
+   "pricing": {
+    "prompt": "0.0000001",
+    "completion": "0"
+   },
+   "top_provider": {
+    "context_length": 32768,
+    "max_completion_tokens": null,
+    "is_moderated": false
+   },
+   "supported_parameters": [
+    "max_tokens",
+    "reasoning",
+    "temperature",
+    "tools",
+    "top_p"
+   ],
+   "reasoning": {
+    "mandatory": false,
+    "default_enabled": true,
+    "supported_efforts": [
+     "high",
+     "low"
+    ],
+    "default_effort": "high"
+   }
+  }
+ ]
+}

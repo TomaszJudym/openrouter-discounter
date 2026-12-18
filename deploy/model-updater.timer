@@ -1,0 +1,9 @@
+[Unit]
+Description=Run model-updater every 6 hours
+
+[Timer]
+OnActiveSec=2min
+OnUnitActiveSec=6h
+
+[Install]
+WantedBy=timers.target

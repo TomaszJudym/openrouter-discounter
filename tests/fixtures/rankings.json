@@ -1,0 +1,180 @@
+{
+ "data": [
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "openrouter/auto",
+   "variant": "standard",
+   "variant_permaslug": "openrouter/auto",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 10000
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "eps/pricey-1",
+   "variant": "standard",
+   "variant_permaslug": "eps/pricey-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 5000
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "zeta/painter-1",
+   "variant": "standard",
+   "variant_permaslug": "zeta/painter-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 3000
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "alpha/long-tools-20261201",
+   "variant": "standard",
+   "variant_permaslug": "alpha/long-tools-20261201",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 600
+  },
+  {
+   "date": "2026-12-16 00:00:00",
+   "model_permaslug": "alpha/long-tools-20261201",
+   "variant": "standard",
+   "variant_permaslug": "alpha/long-tools-20261201",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 400
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "beta/coder-1",
+   "variant": "standard",
+   "variant_permaslug": "beta/coder-1",
+   "total_prompt_tokens": 600,
+   "total_completion_tokens": 300,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 0
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "gamma/persona-1",
+   "variant": "standard",
+   "variant_permaslug": "gamma/persona-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 800
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "delta/long-1",
+   "variant": "standard",
+   "variant_permaslug": "delta/long-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 700
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "eta/small-out-1",
+   "variant": "standard",
+   "variant_permaslug": "eta/small-out-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 600
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "theta/thinker-1",
+   "variant": "thinking",
+   "variant_permaslug": "theta/thinker-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 500
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "alpha/long-tools-20261201",
+   "variant": "batch",
+   "variant_permaslug": "alpha/long-tools-20261201",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 2000
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "alpha/long-tools-20261201",
+   "variant": "free",
+   "variant_permaslug": "alpha/long-tools-20261201",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 400
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "lambda/tiny-1",
+   "variant": "free",
+   "variant_permaslug": "lambda/tiny-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 300
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "mu/notfree-1",
+   "variant": "free",
+   "variant_permaslug": "mu/notfree-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 9000
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "kappa/unranked-1",
+   "variant": "standard",
+   "variant_permaslug": "kappa/unranked-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 0
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "unknown/model-1",
+   "variant": "standard",
+   "variant_permaslug": "unknown/model-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 123456
+  }
+ ]
+}

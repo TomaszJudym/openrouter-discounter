@@ -491,8 +491,8 @@ mod tests {
         assert!(changed(&|v| v["config"]["verbosity"] = json!("low")), "verbosity set");
         assert!(changed(&|v| v["config"]["reasoning"]["effort"] = json!("high")));
         assert!(
-            changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": 0.1515, "completion": 0.505})),
-            "old slot cap"
+            changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": 4, "completion": 7})),
+            "other price"
         );
         assert!(changed(&|v| v["config"]["max_tokens"] = json!(4096)));
     }

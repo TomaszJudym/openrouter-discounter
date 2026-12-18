@@ -175,6 +175,17 @@
    "count": 1,
    "change": null,
    "rankingMetricValue": 123456
+  },
+  {
+   "date": "2026-12-17 00:00:00",
+   "model_permaslug": "nu/cheap-1",
+   "variant": "standard",
+   "variant_permaslug": "nu/cheap-1",
+   "total_prompt_tokens": 0,
+   "total_completion_tokens": 0,
+   "count": 1,
+   "change": null,
+   "rankingMetricValue": 50
   }
  ]
 }

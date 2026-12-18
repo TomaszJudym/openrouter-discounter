@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::select::{Filter, MAX_COMPLETION, MAX_PROMPT};
 
 /// The only slugs this tool may write.
-pub const KEPT: [&str; 8] = [
+pub const KEPT: [&str; 12] = [
     "admech-long",
     "admech-code",
     "strongest-discount-half-light",
@@ -15,6 +15,10 @@ pub const KEPT: [&str; 8] = [
     "strongest-discount-shivers",
     "halflight-free",
     "admech-code-free",
+    "hermes-light",
+    "hermes-review",
+    "hermes-compress",
+    "hermes-delegate",
 ];
 
 const SYSTEM: &str = include_str!("../prompts/systemprompt.txt");
@@ -63,6 +67,7 @@ pub struct Spec {
     prompt: &'static str,
     effort: &'static str,
     reasoning_enabled: bool,
+    verbosity: Option<&'static str>,
     sampling: Option<Sampling>,
 }
 
@@ -74,6 +79,7 @@ const fn admech(slug: &'static str, pool: Pool, filter: Filter) -> Spec {
         prompt: SYSTEM,
         effort: "max",
         reasoning_enabled: false,
+        verbosity: Some(VERBOSITY),
         sampling: None,
     }
 }
@@ -86,11 +92,30 @@ const fn persona(slug: &'static str, pool: Pool, prompt: &'static str, max_token
         prompt,
         effort: "high",
         reasoning_enabled: true,
+        verbosity: Some(VERBOSITY),
         sampling: Some(persona_sampling(max_tokens)),
     }
 }
 
-pub const SPECS: [Spec; 8] = [
+/// Hermes slots (referenced by `~/.hermes/config.yaml`): empty prompt, no
+/// verbosity or sampling; the max_price cap doubles as the model filter.
+const fn hermes(slug: &'static str, prompt_cap: f64, completion_cap: f64, effort: &'static str) -> Spec {
+    Spec {
+        slug,
+        pool: Pool::Paid,
+        filter: Filter::PriceCap {
+            prompt: prompt_cap,
+            completion: completion_cap,
+        },
+        prompt: "",
+        effort,
+        reasoning_enabled: false,
+        verbosity: None,
+        sampling: None,
+    }
+}
+
+pub const SPECS: [Spec; 12] = [
     admech("admech-long", Pool::Paid, Filter::LongContext),
     admech("admech-code", Pool::Paid, Filter::Tools),
     persona(
@@ -109,6 +134,11 @@ pub const SPECS: [Spec; 8] = [
     persona("strongest-discount-shivers", Pool::Paid, SHIVERS, PAID_PERSONA_TOKENS),
     persona("halflight-free", Pool::Free, HALFLIGHT, FREE_PERSONA_TOKENS),
     admech("admech-code-free", Pool::Free, Filter::Tools),
+    // caps and efforts from the live designated versions, 2026-12-18
+    hermes("hermes-light", 0.0758, 0.303, "none"),
+    hermes("hermes-review", 0.1515, 0.505, "medium"),
+    hermes("hermes-compress", 0.1515, 0.606, "low"),
+    hermes("hermes-delegate", 0.3909, 0.7909, "medium"),
 ];
 
 /// Refuses any slug outside [`KEPT`].
@@ -125,11 +155,13 @@ impl Spec {
         self.prompt.trim()
     }
 
-    /// (prompt, completion) max_price in USD per Mtok; free presets have none.
+    /// (prompt, completion) max_price in USD per Mtok: the slot cap if any,
+    /// else the paid pool ceiling; free presets have none.
     fn max_price(&self) -> (f64, f64) {
-        match self.pool {
-            Pool::Paid => (MAX_PROMPT, MAX_COMPLETION),
-            Pool::Free => (0.0, 0.0),
+        match (self.filter, self.pool) {
+            (Filter::PriceCap { prompt, completion }, _) => (prompt, completion),
+            (_, Pool::Paid) => (MAX_PROMPT, MAX_COMPLETION),
+            (_, Pool::Free) => (0.0, 0.0),
         }
     }
 }
@@ -144,8 +176,10 @@ pub fn body(spec: &Spec, models: &[String]) -> Value {
         "messages": [{"role": "system", "content": spec.prompt()}],
         "models": models,
         "reasoning": reasoning,
-        "verbosity": VERBOSITY,
     });
+    if let Some(v) = spec.verbosity {
+        b["verbosity"] = json!(v);
+    }
     if spec.pool == Pool::Paid {
         let (p, c) = spec.max_price();
         b["provider"] = json!({"max_price": {"prompt": p, "completion": c}});
@@ -259,7 +293,7 @@ pub fn needs_write(cur: Option<&Version>, spec: &Spec, models: &[String]) -> boo
         && v.system_prompt.as_deref().unwrap_or_default().trim() == spec.prompt()
         && r.and_then(|r| r.effort.as_deref()) == Some(spec.effort)
         && (!spec.reasoning_enabled || r.and_then(|r| r.enabled) == Some(true))
-        && c.verbosity.as_deref() == Some(VERBOSITY)
+        && c.verbosity.as_deref() == spec.verbosity
         && (price(|m| m.prompt), price(|m| m.completion)) == spec.max_price()
         && zero(c.temperature) == s.temperature
         && zero(c.top_p) == s.top_p
@@ -302,7 +336,7 @@ mod tests {
         let slugs: Vec<&str> = SPECS.iter().map(|s| s.slug).collect();
         assert_eq!(slugs, KEPT);
         for s in SPECS {
-            assert!(!s.prompt().is_empty());
+            assert_eq!(s.prompt().is_empty(), s.slug.starts_with("hermes-"), "{}", s.slug);
             assert_eq!(s.prompt(), s.prompt.trim());
         }
     }
@@ -312,11 +346,15 @@ mod tests {
         for slug in KEPT {
             guard(slug).unwrap();
         }
+        for slug in ["hermes-light", "hermes-review", "hermes-compress", "hermes-delegate"] {
+            guard(slug).unwrap();
+        }
         for slug in [
             "expensive-long",
             "admech-math",
             "admech-code-oracle",
-            "hermes-delegate",
+            "hermes-vision",
+            "hermes",
             "volition-free",
             "",
         ] {
@@ -377,6 +415,69 @@ mod tests {
         assert_eq!(free["messages"][0]["content"], HALFLIGHT.trim());
         assert_eq!(free["max_tokens"], json!(16384));
         assert!(free.get("provider").is_none());
+    }
+
+    #[test]
+    fn body_hermes() {
+        let b = body(&spec("hermes-light"), &models(&["a/x", "b/y"]));
+        assert_eq!(
+            b,
+            json!({
+                "messages": [{"role": "system", "content": ""}],
+                "models": ["a/x", "b/y"],
+                "reasoning": {"effort": "none"},
+                "provider": {"max_price": {"prompt": 0.0758, "completion": 0.303}},
+            })
+        );
+        for (slug, p, c, effort) in [
+            ("hermes-review", 0.1515, 0.505, "medium"),
+            ("hermes-compress", 0.1515, 0.606, "low"),
+            ("hermes-delegate", 0.3909, 0.7909, "medium"),
+        ] {
+            let b = body(&spec(slug), &models(&["a/x"]));
+            assert_eq!(b["messages"], json!([{"role": "system", "content": ""}]), "{slug}");
+            assert_eq!(b["reasoning"], json!({"effort": effort}), "{slug}");
+            assert_eq!(
+                b["provider"],
+                json!({"max_price": {"prompt": p, "completion": c}}),
+                "{slug}"
+            );
+            assert!(b.get("verbosity").is_none(), "{slug}");
+            assert!(b.get("max_tokens").is_none(), "{slug}");
+            assert!(b.get("temperature").is_none(), "{slug}");
+        }
+    }
+
+    #[test]
+    fn diff_hermes() {
+        let s = spec("hermes-review");
+        let want = models(&["a/x", "b/y"]);
+        let base = stored(&s, &["a/x", "b/y"]);
+        let changed = |f: &dyn Fn(&mut Value)| {
+            let mut v = base.clone();
+            f(&mut v);
+            needs_write(Some(&version(v)), &s, &want)
+        };
+        assert!(!changed(&|_| {}), "unchanged");
+        assert!(!changed(&|v| v["system_prompt"] = Value::Null), "null prompt");
+        assert!(!changed(&|v| v["system_prompt"] = json!("")), "empty prompt");
+        assert!(
+            !changed(&|v| {
+                v.as_object_mut().unwrap().remove("system_prompt");
+            }),
+            "absent prompt"
+        );
+        assert!(
+            !changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": "0.1515", "completion": "0.505"})),
+            "string caps"
+        );
+        assert!(changed(&|v| v["system_prompt"] = json!("x")));
+        assert!(changed(&|v| v["config"]["verbosity"] = json!("low")), "verbosity set");
+        assert!(changed(&|v| v["config"]["reasoning"]["effort"] = json!("high")));
+        assert!(changed(
+            &|v| v["config"]["provider"]["max_price"] = json!({"prompt": 5, "completion": 8})
+        ));
+        assert!(changed(&|v| v["config"]["max_tokens"] = json!(4096)));
     }
 
     #[test]

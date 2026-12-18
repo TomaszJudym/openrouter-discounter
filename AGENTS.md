@@ -1,6 +1,6 @@
 # model-updater — agent notes
 
-Rust binary that repoints 8 OpenRouter presets at the most popular models (popularity top-10, paid pool under $5/$8 per Mtok, free pool). Stateless; only host contacted is `openrouter.ai`. Behaviour spec: `README.md`.
+Rust binary that repoints 12 OpenRouter presets at the most popular models (popularity top-10, paid pool under $5/$8 per Mtok, free pool). Stateless; only host contacted is `openrouter.ai`. Behaviour spec: `README.md`.
 
 ## Commands
 
@@ -16,7 +16,7 @@ Toolchain: `rust-toolchain.toml` (stable + rustfmt + clippy). Edition 2024.
 - `src/main.rs` — CLI, `run()`, per-preset sync (write only when the designated version differs).
 - `src/openrouter.rs` — HTTP client: models catalog, rankings feed, preset read/write.
 - `src/select.rs` — catalog/rankings join, pool filters, per-preset picks.
-- `src/presets.rs` — the 8 preset specs; writer refuses any other slug.
+- `src/presets.rs` — the 12 preset specs (8 admech/persona + 4 hermes-* price-capped); writer refuses any other slug.
 - `prompts/` — system prompts embedded per preset.
 - `tests/stub.rs` + `tests/fixtures/` — integration test against a local TCP stub.
 - `deploy/` — systemd user service + timer (2 min after start, then every 6 h).

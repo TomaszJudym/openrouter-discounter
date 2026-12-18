@@ -111,7 +111,8 @@ fn stub_run() {
     let p = posts(&log);
     let slugs: Vec<&str> = p.iter().map(slug_of).collect();
     // admech-code matches the fixture version: no POST; every 404 gets a POST,
-    // and the shivers 500 does not stop the presets after it
+    // and the shivers 500 does not stop the presets after it; hermes-light has
+    // no model under its cap and is skipped
     assert_eq!(
         slugs,
         [
@@ -122,6 +123,9 @@ fn stub_run() {
             "strongest-discount-shivers",
             "halflight-free",
             "admech-code-free",
+            "hermes-review",
+            "hermes-compress",
+            "hermes-delegate",
         ]
     );
     let expect_models = [
@@ -132,6 +136,8 @@ fn stub_run() {
         ),
         ("halflight-free", vec!["alpha/long-tools:free"]),
         ("admech-code-free", vec!["alpha/long-tools:free", "lambda/tiny:free"]),
+        ("hermes-review", vec!["nu/cheap"]),
+        ("hermes-delegate", vec!["nu/cheap"]),
     ];
     for (slug, models) in expect_models {
         let r = p.iter().find(|r| slug_of(r) == slug).unwrap();
@@ -140,7 +146,15 @@ fn stub_run() {
         assert_eq!(body["models"], serde_json::json!(models), "{slug}");
         assert_eq!(body["messages"][0]["role"], "system");
         assert_eq!(body.get("provider").is_some(), !slug.ends_with("-free"), "{slug}");
+        assert_eq!(body.get("verbosity").is_none(), slug.starts_with("hermes-"), "{slug}");
     }
+    let review = p.iter().find(|r| slug_of(r) == "hermes-review").unwrap();
+    let body: serde_json::Value = serde_json::from_str(&review.body).unwrap();
+    assert_eq!(body["messages"][0]["content"], "");
+    assert_eq!(
+        body["provider"],
+        serde_json::json!({"max_price": {"prompt": 0.1515, "completion": 0.505}})
+    );
     let public = log
         .lock()
         .unwrap()
@@ -155,5 +169,5 @@ fn stub_run() {
     app::run(&base, None, true).unwrap();
     let after = log.lock().unwrap()[before..].to_vec();
     assert!(after.iter().all(|r| r.method == "GET"));
-    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 8);
+    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 11);
 }

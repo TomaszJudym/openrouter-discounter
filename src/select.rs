@@ -188,6 +188,9 @@ pub enum Filter {
     Tools,
     /// tools + reasoning, and max_completion_tokens (if known) >= max_tokens
     Persona { max_tokens: u32 },
+    /// prompt and completion price (USD per Mtok) both <= the cap; the cap is
+    /// a routing ceiling, so a model exactly at it passes
+    PriceCap { prompt: f64, completion: f64 },
 }
 
 impl Filter {
@@ -204,6 +207,7 @@ impl Filter {
                     .is_none_or(|t| t >= f64::from(max_tokens));
                 m.supports("tools") && reasoning && room
             }
+            Filter::PriceCap { prompt, completion } => m.prices().is_some_and(|(p, c)| p <= prompt && c <= completion),
         }
     }
 }
@@ -401,6 +405,23 @@ mod tests {
             slot(&pool, Filter::Persona { max_tokens: 16384 }),
             ["f/persona", "f/reasoning-obj", "f/small-out"]
         );
+    }
+
+    #[test]
+    fn price_cap_boundary() {
+        let ms = [
+            model("c/at-cap", "0.0000000758", "0.000000303", json!({})),
+            model("c/prompt-over", "0.0000000759", "0.0000001", json!({})),
+            model("c/completion-over", "0.00000001", "0.000000304", json!({})),
+            model("c/below", "0.00000001", "0.0000001", json!({})),
+            model("c/router", "-1", "-1", json!({})),
+        ];
+        let pool: Vec<Candidate> = ms.iter().map(|m| Candidate { model: m, volume: 1.0 }).collect();
+        let cap = Filter::PriceCap {
+            prompt: 0.0758,
+            completion: 0.303,
+        };
+        assert_eq!(slot(&pool, cap), ["c/at-cap", "c/below"]);
     }
 
     #[test]

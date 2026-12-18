@@ -546,9 +546,10 @@
    "name": "nu/cheap",
    "context_length": 32768,
    "architecture": {
-    "modality": "text->text",
+    "modality": "text+image->text",
     "input_modalities": [
-     "text"
+     "text",
+     "image"
     ],
     "output_modalities": [
      "text"

@@ -32,6 +32,8 @@ pub struct Model {
 #[derive(Debug, Clone, Deserialize)]
 pub struct Architecture {
     #[serde(default)]
+    pub input_modalities: Option<Vec<String>>,
+    #[serde(default)]
     pub output_modalities: Option<Vec<String>>,
 }
 
@@ -74,6 +76,14 @@ impl Model {
             Some(m) if !m.is_empty() => m.iter().any(|s| s == "text"),
             _ => true,
         }
+    }
+
+    /// `image` listed in input_modalities; unknown counts as no.
+    fn image_input(&self) -> bool {
+        self.architecture
+            .as_ref()
+            .and_then(|a| a.input_modalities.as_deref())
+            .is_some_and(|m| m.iter().any(|s| s == "image"))
     }
 
     /// `(canonical_slug, variant)` join key for the rankings feed.
@@ -191,6 +201,8 @@ pub enum Filter {
     /// prompt and completion price (USD per Mtok) both <= the cap; the cap is
     /// a routing ceiling, so a model exactly at it passes
     PriceCap { prompt: f64, completion: f64 },
+    /// `image` in input_modalities, plus the PriceCap rule
+    VisionPriceCap { prompt: f64, completion: f64 },
 }
 
 impl Filter {
@@ -208,6 +220,9 @@ impl Filter {
                 m.supports("tools") && reasoning && room
             }
             Filter::PriceCap { prompt, completion } => m.prices().is_some_and(|(p, c)| p <= prompt && c <= completion),
+            Filter::VisionPriceCap { prompt, completion } => {
+                m.image_input() && Filter::PriceCap { prompt, completion }.passes(m)
+            }
         }
     }
 }
@@ -422,6 +437,26 @@ mod tests {
             completion: 0.303,
         };
         assert_eq!(slot(&pool, cap), ["c/at-cap", "c/below"]);
+    }
+
+    #[test]
+    fn vision_price_cap() {
+        let img = |id: &str, p: &str, c: &str, inputs: serde_json::Value| {
+            model(id, p, c, json!({"architecture": {"input_modalities": inputs}}))
+        };
+        let ms = [
+            img("v/text-only", "0.0000001", "0.0000001", json!(["text"])),
+            model("v/unknown", "0.0000001", "0.0000001", json!({})),
+            img("v/at-cap", "0.0000003909", "0.0000007909", json!(["text", "image"])),
+            img("v/over", "0.000000391", "0.0000001", json!(["image"])),
+            img("v/below", "0.0000001", "0.0000001", json!(["image", "text"])),
+        ];
+        let pool: Vec<Candidate> = ms.iter().map(|m| Candidate { model: m, volume: 1.0 }).collect();
+        let cap = Filter::VisionPriceCap {
+            prompt: 0.3909,
+            completion: 0.7909,
+        };
+        assert_eq!(slot(&pool, cap), ["v/at-cap", "v/below"]);
     }
 
     #[test]

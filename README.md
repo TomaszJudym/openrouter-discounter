@@ -1,6 +1,6 @@
 # model-updater
 
-Each run reads the OpenRouter model catalog and the OpenRouter popularity rankings, picks the most-used models, and writes them into 12 OpenRouter presets. No state is kept between runs. The only host contacted is `openrouter.ai`.
+Each run reads the OpenRouter model catalog and the OpenRouter popularity rankings, picks the most-used models, and writes them into 13 OpenRouter presets. No state is kept between runs. The only host contacted is `openrouter.ai`.
 
 ## Selection
 
@@ -26,13 +26,14 @@ Each run reads the OpenRouter model catalog and the OpenRouter popularity rankin
 | `hermes-review` | paid | price ≤ $0.1515 / $0.505 | empty | effort medium | — |
 | `hermes-compress` | paid | price ≤ $0.1515 / $0.606 | empty | effort low | — |
 | `hermes-delegate` | paid | price ≤ $0.3909 / $0.7909 | empty | effort medium | — |
+| `hermes-vision` | paid | `image` in `input_modalities`, price ≤ $0.3909 / $0.7909 | empty | effort none | — |
 
 - **Persona filter:** the model supports `tools` and supports reasoning (`reasoning` in `supported_parameters`, or a non-null `reasoning` object). It is also excluded when `top_provider.max_completion_tokens` is known and smaller than the preset's `max_tokens`.
 - **Persona sampling:** temperature 1.0, top_p 0.95, frequency_penalty 0, presence_penalty 0.1, min_p 0.05.
-- **Hermes presets** exist because Hermes's `~/.hermes/config.yaml` references them. Price caps are prompt / completion in USD per Mtok, inclusive (a model exactly at the cap passes), taken from the live designated versions on 2026-12-18. The cap is also written as `provider.max_price`. They get an empty system prompt, no `verbosity`, and no sampling fields.
+- **Hermes presets** exist because Hermes's `~/.hermes/config.yaml` references them; `hermes-vision` backs Hermes `auxiliary.vision`. Price caps are prompt / completion in USD per Mtok, inclusive (a model exactly at the cap passes), taken from the live designated versions on 2026-12-18. The cap is also written as `provider.max_price`. They get an empty system prompt, no `verbosity`, and no sampling fields.
 - **All other presets** get `verbosity: low`. Their paid presets also get `provider.max_price {prompt: 5, completion: 8}`, which keeps requests off providers priced above the pool filter.
 - The four paid personas always get the same models. Only their prompts differ.
-- The writer refuses any slug outside these 12.
+- The writer refuses any slug outside these 13.
 
 A preset is written only when its designated version differs from the desired one. The fields compared are models (order included), the trimmed system prompt (null, empty, and absent count as equal), reasoning, verbosity, max_price, and the sampling fields. A run where nothing changed sends no writes.
 

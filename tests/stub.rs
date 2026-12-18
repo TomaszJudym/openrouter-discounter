@@ -126,6 +126,7 @@ fn stub_run() {
             "hermes-review",
             "hermes-compress",
             "hermes-delegate",
+            "hermes-vision",
         ]
     );
     let expect_models = [
@@ -138,6 +139,8 @@ fn stub_run() {
         ("admech-code-free", vec!["alpha/long-tools:free", "lambda/tiny:free"]),
         ("hermes-review", vec!["nu/cheap"]),
         ("hermes-delegate", vec!["nu/cheap"]),
+        // only image-input model in the fixtures
+        ("hermes-vision", vec!["nu/cheap"]),
     ];
     for (slug, models) in expect_models {
         let r = p.iter().find(|r| slug_of(r) == slug).unwrap();
@@ -169,5 +172,5 @@ fn stub_run() {
     app::run(&base, None, true).unwrap();
     let after = log.lock().unwrap()[before..].to_vec();
     assert!(after.iter().all(|r| r.method == "GET"));
-    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 11);
+    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 12);
 }

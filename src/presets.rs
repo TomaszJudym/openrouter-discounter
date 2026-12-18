@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 use super::select::{Filter, MAX_COMPLETION, MAX_PROMPT};
 
 /// The only slugs this tool may write.
-pub const KEPT: [&str; 12] = [
+pub const KEPT: [&str; 13] = [
     "admech-long",
     "admech-code",
     "strongest-discount-half-light",
@@ -19,6 +19,7 @@ pub const KEPT: [&str; 12] = [
     "hermes-review",
     "hermes-compress",
     "hermes-delegate",
+    "hermes-vision",
 ];
 
 const SYSTEM: &str = include_str!("../prompts/systemprompt.txt");
@@ -100,13 +101,21 @@ const fn persona(slug: &'static str, pool: Pool, prompt: &'static str, max_token
 /// Hermes slots (referenced by `~/.hermes/config.yaml`): empty prompt, no
 /// verbosity or sampling; the max_price cap doubles as the model filter.
 const fn hermes(slug: &'static str, prompt_cap: f64, completion_cap: f64, effort: &'static str) -> Spec {
-    Spec {
+    hermes_with(
         slug,
-        pool: Pool::Paid,
-        filter: Filter::PriceCap {
+        Filter::PriceCap {
             prompt: prompt_cap,
             completion: completion_cap,
         },
+        effort,
+    )
+}
+
+const fn hermes_with(slug: &'static str, filter: Filter, effort: &'static str) -> Spec {
+    Spec {
+        slug,
+        pool: Pool::Paid,
+        filter,
         prompt: "",
         effort,
         reasoning_enabled: false,
@@ -115,7 +124,7 @@ const fn hermes(slug: &'static str, prompt_cap: f64, completion_cap: f64, effort
     }
 }
 
-pub const SPECS: [Spec; 12] = [
+pub const SPECS: [Spec; 13] = [
     admech("admech-long", Pool::Paid, Filter::LongContext),
     admech("admech-code", Pool::Paid, Filter::Tools),
     persona(
@@ -139,6 +148,15 @@ pub const SPECS: [Spec; 12] = [
     hermes("hermes-review", 0.1515, 0.505, "medium"),
     hermes("hermes-compress", 0.1515, 0.606, "low"),
     hermes("hermes-delegate", 0.3909, 0.7909, "medium"),
+    // backs Hermes auxiliary.vision; cap from live designated version 2026-12-18 (ver 17)
+    hermes_with(
+        "hermes-vision",
+        Filter::VisionPriceCap {
+            prompt: 0.3909,
+            completion: 0.7909,
+        },
+        "none",
+    ),
 ];
 
 /// Refuses any slug outside [`KEPT`].
@@ -159,7 +177,9 @@ impl Spec {
     /// else the paid pool ceiling; free presets have none.
     fn max_price(&self) -> (f64, f64) {
         match (self.filter, self.pool) {
-            (Filter::PriceCap { prompt, completion }, _) => (prompt, completion),
+            (Filter::PriceCap { prompt, completion } | Filter::VisionPriceCap { prompt, completion }, _) => {
+                (prompt, completion)
+            }
             (_, Pool::Paid) => (MAX_PROMPT, MAX_COMPLETION),
             (_, Pool::Free) => (0.0, 0.0),
         }
@@ -346,14 +366,20 @@ mod tests {
         for slug in KEPT {
             guard(slug).unwrap();
         }
-        for slug in ["hermes-light", "hermes-review", "hermes-compress", "hermes-delegate"] {
+        assert_eq!(KEPT.len(), 13);
+        for slug in [
+            "hermes-light",
+            "hermes-review",
+            "hermes-compress",
+            "hermes-delegate",
+            "hermes-vision",
+        ] {
             guard(slug).unwrap();
         }
         for slug in [
             "expensive-long",
             "admech-math",
             "admech-code-oracle",
-            "hermes-vision",
             "hermes",
             "volition-free",
             "",
@@ -433,6 +459,7 @@ mod tests {
             ("hermes-review", 0.1515, 0.505, "medium"),
             ("hermes-compress", 0.1515, 0.606, "low"),
             ("hermes-delegate", 0.3909, 0.7909, "medium"),
+            ("hermes-vision", 0.3909, 0.7909, "none"),
         ] {
             let b = body(&spec(slug), &models(&["a/x"]));
             assert_eq!(b["messages"], json!([{"role": "system", "content": ""}]), "{slug}");

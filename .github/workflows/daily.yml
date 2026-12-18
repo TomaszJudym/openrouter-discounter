@@ -1,0 +1,53 @@
+name: daily
+
+on:
+  schedule:
+    # 22:00 UTC = 07:00 JST; JST has no DST, so a fixed cron is exact.
+    # Telegram report and preset updates.
+    - cron: '0 22 * * *'
+    # Every 6 h between: presets only (TRACKER_REPORT=false), no Telegram.
+    # Off the hour: GitHub delays and drops top-of-hour schedules.
+    - cron: '7 0-18/6 * * *'
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: daily-model-updater
+  cancel-in-progress: false
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CARGO_TERM_COLOR: always
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install toolchain
+        run: rustup toolchain install && rustup show active-toolchain
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Build and run
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHANNEL_ID: ${{ secrets.TELEGRAM_CHANNEL_ID }}
+          OPENROUTER_MANAGEMENT_KEY: ${{ secrets.OPENROUTER_MANAGEMENT_KEY }}
+          TRACKER_REPORT: ${{ github.event.schedule != '7 0-18/6 * * *' }}
+        run: |
+          cargo build --release
+          ./target/release/model-updater
+
+  keepalive:
+    # Required: GitHub disables scheduled workflows after 60 days of repo
+    # inactivity. Re-enables the workflow via the API (no dummy commits).
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+    steps:
+      - uses: liskin/gh-workflow-keepalive@v1

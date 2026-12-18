@@ -10,6 +10,8 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 
 const KEY: &str = "sk-or-v1-test-key";
+const TG_TOKEN: &str = "dummydummydummy:tok";
+const TG_CHAT: &str = "@admech-report";
 
 #[derive(Debug, Clone)]
 struct Req {
@@ -60,6 +62,7 @@ fn route(req: &Req) -> (u16, String) {
         ("POST", "/api/v1/presets/strongest-discount-shivers/chat/completions") => {
             (500, format!(r#"{{"error":"boom for {KEY}"}}"#))
         }
+        ("POST", p) if p == format!("/bot{TG_TOKEN}/sendMessage") => (200, r#"{"ok":true}"#.into()),
         ("POST", p) if p.starts_with("/api/v1/presets/") => (200, "{}".into()),
         _ => (400, "unexpected".into()),
     }
@@ -104,7 +107,7 @@ fn slug_of(r: &Req) -> &str {
 fn stub_run() {
     let (base, log) = serve();
 
-    let err = app::run(&base, Some(KEY), false).unwrap_err();
+    let err = app::run(&base, Some(KEY), false, None).unwrap_err();
     assert!(err.to_string().contains("strongest-discount-shivers"), "{err}");
     assert!(!format!("{err:#}").contains(KEY));
 
@@ -173,9 +176,39 @@ fn stub_run() {
 
     // dry runs never write; without a key no preset is even read
     let before = log.lock().unwrap().len();
-    app::run(&base, Some(KEY), true).unwrap();
-    app::run(&base, None, true).unwrap();
+    app::run(&base, Some(KEY), true, None).unwrap();
+    app::run(&base, None, true, None).unwrap();
     let after = log.lock().unwrap()[before..].to_vec();
     assert!(after.iter().all(|r| r.method == "GET"));
     assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 13);
+}
+
+#[test]
+fn stub_run_sends_telegram_summary() {
+    let (base, log) = serve();
+    let target = app::telegram::Target {
+        base: &base,
+        token: TG_TOKEN,
+        chat_id: TG_CHAT,
+    };
+
+    let err = app::run(&base, Some(KEY), false, Some(&target)).unwrap_err();
+    assert!(err.to_string().contains("strongest-discount-shivers"), "{err}");
+
+    let telegram_posts: Vec<Req> = posts(&log)
+        .into_iter()
+        .filter(|r| r.path == format!("/bot{TG_TOKEN}/sendMessage"))
+        .collect();
+    assert_eq!(telegram_posts.len(), 1, "daily report is one message");
+    let payload: serde_json::Value = serde_json::from_str(&telegram_posts[0].body).unwrap();
+    assert_eq!(payload["chat_id"], TG_CHAT);
+    assert_eq!(payload["parse_mode"], "html");
+    let text = payload["text"].as_str().unwrap();
+    assert!(text.starts_with("🪙 OpenRouter presets — "), "{text}");
+    assert!(text.contains("JST"));
+    assert!(text.contains("admech-long: updated: alpha/long-tools, delta/long, eta/small-out"));
+    assert!(text.contains("admech-code: unchanged:"));
+    assert!(text.contains("strongest-discount-shivers: error:"));
+    assert!(!text.contains(KEY));
+    assert!(text.contains("hermes-vision: updated: nu/cheap"));
 }

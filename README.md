@@ -22,16 +22,17 @@ Each run reads the OpenRouter model catalog and the OpenRouter popularity rankin
 | `strongest-discount-shivers` | paid | persona | shivers | effort high, enabled | persona, max_tokens 65536 |
 | `halflight-free` | free | persona | halflight | effort high, enabled | persona, max_tokens 16384 |
 | `admech-code-free` | free | supports `tools` | systemprompt | effort max | — |
-| `hermes-light` | paid | price ≤ $0.0758 / $0.303 | empty | effort none | — |
-| `hermes-review` | paid | price ≤ $0.1515 / $0.505 | empty | effort medium | — |
-| `hermes-compress` | paid | price ≤ $0.1515 / $0.606 | empty | effort low | — |
-| `hermes-delegate` | paid | price ≤ $0.3909 / $0.7909 | empty | effort medium | — |
-| `hermes-vision` | paid | `image` in `input_modalities`, price ≤ $0.3909 / $0.7909 | empty | effort none | — |
+| `hermes-light` | paid | — | empty | effort none | — |
+| `hermes-review` | paid | — | empty | effort medium | — |
+| `hermes-compress` | paid | — | empty | effort low | — |
+| `hermes-delegate` | paid | — | empty | effort medium | — |
+| `hermes-vision` | paid | `image` in `input_modalities` | empty | effort none | — |
 
 - **Persona filter:** the model supports `tools` and supports reasoning (`reasoning` in `supported_parameters`, or a non-null `reasoning` object). It is also excluded when `top_provider.max_completion_tokens` is known and smaller than the preset's `max_tokens`.
 - **Persona sampling:** temperature 1.0, top_p 0.95, frequency_penalty 0, presence_penalty 0.1, min_p 0.05.
-- **Hermes presets** exist because Hermes's `~/.hermes/config.yaml` references them; `hermes-vision` backs Hermes `auxiliary.vision`. Price caps are prompt / completion in USD per Mtok, inclusive (a model exactly at the cap passes), taken from the live designated versions on 2026-12-18. The cap is also written as `provider.max_price`. They get an empty system prompt, no `verbosity`, and no sampling fields.
-- **All other presets** get `verbosity: low`. Their paid presets also get `provider.max_price {prompt: 5, completion: 8}`, which keeps requests off providers priced above the pool filter.
+- **Hermes presets** exist because Hermes's `~/.hermes/config.yaml` references them; `hermes-vision` backs Hermes `auxiliary.vision`. They have no per-slot price cap: the paid pool's single < $5 / < $8 filter is the only price rule. The four text slots take the first 3 paid-pool models; `hermes-vision` takes the first 3 that accept `image` input. They get an empty system prompt, no `verbosity`, and no sampling fields.
+- **All other presets** get `verbosity: low`.
+- **Every paid preset** gets `provider.max_price {prompt: 5, completion: 8}`, which keeps requests off providers priced above the pool filter.
 - The four paid personas always get the same models. Only their prompts differ.
 - The writer refuses any slug outside these 13.
 

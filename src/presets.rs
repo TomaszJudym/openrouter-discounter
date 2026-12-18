@@ -98,20 +98,9 @@ const fn persona(slug: &'static str, pool: Pool, prompt: &'static str, max_token
     }
 }
 
-/// Hermes slots (referenced by `~/.hermes/config.yaml`): empty prompt, no
-/// verbosity or sampling; the max_price cap doubles as the model filter.
-const fn hermes(slug: &'static str, prompt_cap: f64, completion_cap: f64, effort: &'static str) -> Spec {
-    hermes_with(
-        slug,
-        Filter::PriceCap {
-            prompt: prompt_cap,
-            completion: completion_cap,
-        },
-        effort,
-    )
-}
-
-const fn hermes_with(slug: &'static str, filter: Filter, effort: &'static str) -> Spec {
+/// Hermes slots (referenced by `~/.hermes/config.yaml`): paid pool, empty
+/// prompt, fixed effort, no verbosity or sampling.
+const fn hermes(slug: &'static str, filter: Filter, effort: &'static str) -> Spec {
     Spec {
         slug,
         pool: Pool::Paid,
@@ -143,20 +132,12 @@ pub const SPECS: [Spec; 13] = [
     persona("strongest-discount-shivers", Pool::Paid, SHIVERS, PAID_PERSONA_TOKENS),
     persona("halflight-free", Pool::Free, HALFLIGHT, FREE_PERSONA_TOKENS),
     admech("admech-code-free", Pool::Free, Filter::Tools),
-    // caps and efforts from the live designated versions, 2026-12-18
-    hermes("hermes-light", 0.0758, 0.303, "none"),
-    hermes("hermes-review", 0.1515, 0.505, "medium"),
-    hermes("hermes-compress", 0.1515, 0.606, "low"),
-    hermes("hermes-delegate", 0.3909, 0.7909, "medium"),
-    // backs Hermes auxiliary.vision; cap from live designated version 2026-12-18 (ver 17)
-    hermes_with(
-        "hermes-vision",
-        Filter::VisionPriceCap {
-            prompt: 0.3909,
-            completion: 0.7909,
-        },
-        "none",
-    ),
+    hermes("hermes-light", Filter::Any, "none"),
+    hermes("hermes-review", Filter::Any, "medium"),
+    hermes("hermes-compress", Filter::Any, "low"),
+    hermes("hermes-delegate", Filter::Any, "medium"),
+    // backs Hermes auxiliary.vision
+    hermes("hermes-vision", Filter::Vision, "none"),
 ];
 
 /// Refuses any slug outside [`KEPT`].
@@ -173,15 +154,12 @@ impl Spec {
         self.prompt.trim()
     }
 
-    /// (prompt, completion) max_price in USD per Mtok: the slot cap if any,
-    /// else the paid pool ceiling; free presets have none.
+    /// (prompt, completion) max_price in USD per Mtok: the paid pool
+    /// ceiling; free presets have none.
     fn max_price(&self) -> (f64, f64) {
-        match (self.filter, self.pool) {
-            (Filter::PriceCap { prompt, completion } | Filter::VisionPriceCap { prompt, completion }, _) => {
-                (prompt, completion)
-            }
-            (_, Pool::Paid) => (MAX_PROMPT, MAX_COMPLETION),
-            (_, Pool::Free) => (0.0, 0.0),
+        match self.pool {
+            Pool::Paid => (MAX_PROMPT, MAX_COMPLETION),
+            Pool::Free => (0.0, 0.0),
         }
     }
 }
@@ -359,6 +337,17 @@ mod tests {
             assert_eq!(s.prompt().is_empty(), s.slug.starts_with("hermes-"), "{}", s.slug);
             assert_eq!(s.prompt(), s.prompt.trim());
         }
+        for slug in ["hermes-light", "hermes-review", "hermes-compress", "hermes-delegate"] {
+            assert_eq!(
+                (spec(slug).pool, spec(slug).filter),
+                (Pool::Paid, Filter::Any),
+                "{slug}"
+            );
+        }
+        assert_eq!(
+            (spec("hermes-vision").pool, spec("hermes-vision").filter),
+            (Pool::Paid, Filter::Vision)
+        );
     }
 
     #[test]
@@ -452,21 +441,21 @@ mod tests {
                 "messages": [{"role": "system", "content": ""}],
                 "models": ["a/x", "b/y"],
                 "reasoning": {"effort": "none"},
-                "provider": {"max_price": {"prompt": 0.0758, "completion": 0.303}},
+                "provider": {"max_price": {"prompt": 5.0, "completion": 8.0}},
             })
         );
-        for (slug, p, c, effort) in [
-            ("hermes-review", 0.1515, 0.505, "medium"),
-            ("hermes-compress", 0.1515, 0.606, "low"),
-            ("hermes-delegate", 0.3909, 0.7909, "medium"),
-            ("hermes-vision", 0.3909, 0.7909, "none"),
+        for (slug, effort) in [
+            ("hermes-review", "medium"),
+            ("hermes-compress", "low"),
+            ("hermes-delegate", "medium"),
+            ("hermes-vision", "none"),
         ] {
             let b = body(&spec(slug), &models(&["a/x"]));
             assert_eq!(b["messages"], json!([{"role": "system", "content": ""}]), "{slug}");
             assert_eq!(b["reasoning"], json!({"effort": effort}), "{slug}");
             assert_eq!(
                 b["provider"],
-                json!({"max_price": {"prompt": p, "completion": c}}),
+                json!({"max_price": {"prompt": 5.0, "completion": 8.0}}),
                 "{slug}"
             );
             assert!(b.get("verbosity").is_none(), "{slug}");
@@ -495,15 +484,16 @@ mod tests {
             "absent prompt"
         );
         assert!(
-            !changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": "0.1515", "completion": "0.505"})),
-            "string caps"
+            !changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": "5", "completion": "8"})),
+            "string prices"
         );
         assert!(changed(&|v| v["system_prompt"] = json!("x")));
         assert!(changed(&|v| v["config"]["verbosity"] = json!("low")), "verbosity set");
         assert!(changed(&|v| v["config"]["reasoning"]["effort"] = json!("high")));
-        assert!(changed(
-            &|v| v["config"]["provider"]["max_price"] = json!({"prompt": 5, "completion": 8})
-        ));
+        assert!(
+            changed(&|v| v["config"]["provider"]["max_price"] = json!({"prompt": 0.1515, "completion": 0.505})),
+            "old slot cap"
+        );
         assert!(changed(&|v| v["config"]["max_tokens"] = json!(4096)));
     }
 

@@ -111,8 +111,7 @@ fn stub_run() {
     let p = posts(&log);
     let slugs: Vec<&str> = p.iter().map(slug_of).collect();
     // admech-code matches the fixture version: no POST; every 404 gets a POST,
-    // and the shivers 500 does not stop the presets after it; hermes-light has
-    // no model under its cap and is skipped
+    // and the shivers 500 does not stop the presets after it
     assert_eq!(
         slugs,
         [
@@ -123,6 +122,7 @@ fn stub_run() {
             "strongest-discount-shivers",
             "halflight-free",
             "admech-code-free",
+            "hermes-light",
             "hermes-review",
             "hermes-compress",
             "hermes-delegate",
@@ -137,8 +137,10 @@ fn stub_run() {
         ),
         ("halflight-free", vec!["alpha/long-tools:free"]),
         ("admech-code-free", vec!["alpha/long-tools:free", "lambda/tiny:free"]),
-        ("hermes-review", vec!["nu/cheap"]),
-        ("hermes-delegate", vec!["nu/cheap"]),
+        // hermes text slots: first 3 of the paid pool, no extra filter
+        ("hermes-light", vec!["alpha/long-tools", "iota/alias", "beta/coder"]),
+        ("hermes-review", vec!["alpha/long-tools", "iota/alias", "beta/coder"]),
+        ("hermes-delegate", vec!["alpha/long-tools", "iota/alias", "beta/coder"]),
         // only image-input model in the fixtures
         ("hermes-vision", vec!["nu/cheap"]),
     ];
@@ -151,13 +153,16 @@ fn stub_run() {
         assert_eq!(body.get("provider").is_some(), !slug.ends_with("-free"), "{slug}");
         assert_eq!(body.get("verbosity").is_none(), slug.starts_with("hermes-"), "{slug}");
     }
-    let review = p.iter().find(|r| slug_of(r) == "hermes-review").unwrap();
-    let body: serde_json::Value = serde_json::from_str(&review.body).unwrap();
-    assert_eq!(body["messages"][0]["content"], "");
-    assert_eq!(
-        body["provider"],
-        serde_json::json!({"max_price": {"prompt": 0.1515, "completion": 0.505}})
-    );
+    for slug in ["hermes-review", "hermes-vision"] {
+        let r = p.iter().find(|r| slug_of(r) == slug).unwrap();
+        let body: serde_json::Value = serde_json::from_str(&r.body).unwrap();
+        assert_eq!(body["messages"][0]["content"], "", "{slug}");
+        assert_eq!(
+            body["provider"],
+            serde_json::json!({"max_price": {"prompt": 5.0, "completion": 8.0}}),
+            "{slug}"
+        );
+    }
     let public = log
         .lock()
         .unwrap()
@@ -172,5 +177,5 @@ fn stub_run() {
     app::run(&base, None, true).unwrap();
     let after = log.lock().unwrap()[before..].to_vec();
     assert!(after.iter().all(|r| r.method == "GET"));
-    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 12);
+    assert_eq!(after.iter().filter(|r| r.path.contains("/presets/")).count(), 13);
 }

@@ -198,11 +198,10 @@ pub enum Filter {
     Tools,
     /// tools + reasoning, and max_completion_tokens (if known) >= max_tokens
     Persona { max_tokens: u32 },
-    /// prompt and completion price (USD per Mtok) both <= the cap; the cap is
-    /// a routing ceiling, so a model exactly at it passes
-    PriceCap { prompt: f64, completion: f64 },
-    /// `image` in input_modalities, plus the PriceCap rule
-    VisionPriceCap { prompt: f64, completion: f64 },
+    /// every pool model
+    Any,
+    /// `image` in input_modalities
+    Vision,
 }
 
 impl Filter {
@@ -219,10 +218,8 @@ impl Filter {
                     .is_none_or(|t| t >= f64::from(max_tokens));
                 m.supports("tools") && reasoning && room
             }
-            Filter::PriceCap { prompt, completion } => m.prices().is_some_and(|(p, c)| p <= prompt && c <= completion),
-            Filter::VisionPriceCap { prompt, completion } => {
-                m.image_input() && Filter::PriceCap { prompt, completion }.passes(m)
-            }
+            Filter::Any => true,
+            Filter::Vision => m.image_input(),
         }
     }
 }
@@ -423,40 +420,36 @@ mod tests {
     }
 
     #[test]
-    fn price_cap_boundary() {
-        let ms = [
-            model("c/at-cap", "0.0000000758", "0.000000303", json!({})),
-            model("c/prompt-over", "0.0000000759", "0.0000001", json!({})),
-            model("c/completion-over", "0.00000001", "0.000000304", json!({})),
-            model("c/below", "0.00000001", "0.0000001", json!({})),
-            model("c/router", "-1", "-1", json!({})),
-        ];
+    fn any_takes_first_three() {
+        let ms = filter_pool();
         let pool: Vec<Candidate> = ms.iter().map(|m| Candidate { model: m, volume: 1.0 }).collect();
-        let cap = Filter::PriceCap {
-            prompt: 0.0758,
-            completion: 0.303,
-        };
-        assert_eq!(slot(&pool, cap), ["c/at-cap", "c/below"]);
+        assert_eq!(slot(&pool, Filter::Any), ["f/long", "f/short", "f/persona"]);
     }
 
     #[test]
-    fn vision_price_cap() {
-        let img = |id: &str, p: &str, c: &str, inputs: serde_json::Value| {
-            model(id, p, c, json!({"architecture": {"input_modalities": inputs}}))
+    fn vision_needs_image_input() {
+        let img = |id: &str, inputs: serde_json::Value| {
+            model(
+                id,
+                "0.000004",
+                "0.000007",
+                json!({"architecture": {"input_modalities": inputs}}),
+            )
         };
         let ms = [
-            img("v/text-only", "0.0000001", "0.0000001", json!(["text"])),
+            img("v/text-only", json!(["text"])),
             model("v/unknown", "0.0000001", "0.0000001", json!({})),
-            img("v/at-cap", "0.0000003909", "0.0000007909", json!(["text", "image"])),
-            img("v/over", "0.000000391", "0.0000001", json!(["image"])),
-            img("v/below", "0.0000001", "0.0000001", json!(["image", "text"])),
+            img("v/empty", json!([])),
+            img("v/text-image", json!(["text", "image"])),
+            img("v/image-only", json!(["image"])),
+            img("v/image-text", json!(["image", "text"])),
+            img("v/fourth", json!(["image"])),
         ];
         let pool: Vec<Candidate> = ms.iter().map(|m| Candidate { model: m, volume: 1.0 }).collect();
-        let cap = Filter::VisionPriceCap {
-            prompt: 0.3909,
-            completion: 0.7909,
-        };
-        assert_eq!(slot(&pool, cap), ["v/at-cap", "v/below"]);
+        assert_eq!(
+            slot(&pool, Filter::Vision),
+            ["v/text-image", "v/image-only", "v/image-text"]
+        );
     }
 
     #[test]

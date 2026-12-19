@@ -1,6 +1,6 @@
 # model-updater
 
-Each run reads the OpenRouter model catalog and the OpenRouter popularity rankings, picks the most-used models, and writes them into 13 OpenRouter presets. No state is kept between runs. The only hosts contacted are `openrouter.ai` and, on reporting runs, `api.telegram.org`.
+Each run reads the OpenRouter model catalog and the OpenRouter popularity rankings, picks the most-used models, and writes them into 13 OpenRouter presets. No state is kept between runs. The only host contacted is `openrouter.ai`.
 
 ## Selection
 
@@ -38,20 +38,6 @@ Each run reads the OpenRouter model catalog and the OpenRouter popularity rankin
 
 A preset is written only when its designated version differs from the desired one. The fields compared are models (order included), the trimmed system prompt (null, empty, and absent count as equal), reasoning, verbosity, max_price, and the sampling fields. A run where nothing changed sends no writes.
 
-## Telegram report
-
-The daily run (22:00 UTC = 07:00 JST) posts one HTML message with a JST timestamp and one `<pre>` line per preset:
-
-```text
-admech-long: updated: model/a, model/b, model/c
-admech-code: unchanged: model/a, model/b, model/c
-hermes-vision: skipped: no candidates
-```
-
-Statuses are `updated`, `unchanged`, `skipped`, or `error` (the error text is key-redacted and truncated). If a preset write fails, the report still goes out with its error line, then the run exits 1. Messages over 4000 runes are split with the header repeated.
-
-`TRACKER_REPORT=false` makes a presets-only run: no Telegram request and no Telegram env needed. The report is sent when `TELEGRAM_BOT_TOKEN` and `TELEGRAM_CHANNEL_ID` are set; a missing either fails the run (exit 1). The token and chat id are redacted from every error. `--dry-run` never sends Telegram.
-
 ## Key
 
 Writes need a read-write **management** key, created at <https://openrouter.ai/settings/management-keys>. An inference key fails with `401 Invalid management key`. The tool reads the key from `OPENROUTER_MANAGEMENT_KEY`.
@@ -66,18 +52,16 @@ echo 'OPENROUTER_MANAGEMENT_KEY=sk-or-...' > ~/.config/model-updater/env
 
 ```sh
 cargo build --release
-OPENROUTER_MANAGEMENT_KEY=... TRACKER_REPORT=false ./target/release/model-updater
-# Reporting run (Telegram secrets set):
-OPENROUTER_MANAGEMENT_KEY=... TELEGRAM_BOT_TOKEN=... TELEGRAM_CHANNEL_ID=... ./target/release/model-updater
+OPENROUTER_MANAGEMENT_KEY=... ./target/release/model-updater
 # Plan only:
 ./target/release/model-updater --dry-run
 ```
 
-Each preset gets one output line: `<slug>: updated|unchanged|skipped: m1, m2, m3`. The run exits 1 if a fetch, any preset write, or Telegram send failed (the other presets are still written), and exits 2 if the key is missing on a non-dry run.
+Each preset gets one output line: `<slug>: updated|unchanged|skipped: m1, m2, m3`. The run exits 1 if a fetch or any preset write failed (the other presets are still written), and exits 2 if the key is missing on a non-dry run.
 
 `--dry-run` fetches and selects, then prints the plan without writing anything. It works without a key (`<slug>: plan: ...`). With a key it also reads each preset and reports `would update` or `unchanged`.
 
-Timer setup for local presets-only runs (systemd user units: runs 2 min after the timer starts, then every 6 h; the service sets `TRACKER_REPORT=false`, and the daily Telegram report comes from GitHub Actions):
+Timer setup for local runs (systemd user units: runs 2 min after the timer starts, then every 6 h):
 
 ```sh
 cargo install --path .
@@ -91,11 +75,10 @@ journalctl --user -u model-updater.service
 
 `.github/workflows/daily.yml` runs the updater on:
 
-- `schedule` at 22:00 UTC daily (07:00 JST): preset updates and the Telegram report.
-- `schedule` at 0:07, 6:07, 12:07, 18:07 UTC: preset updates only (`TRACKER_REPORT=false`).
-- `push` to `master` and `workflow_dispatch`: preset updates and the Telegram report.
+- `schedule` at 0:07, 6:07, 12:07, 18:07 UTC: preset updates.
+- `push` to `master` and `workflow_dispatch`: preset updates.
 
-It uses the repository secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and `OPENROUTER_MANAGEMENT_KEY`. The keepalive job re-enables the schedule every 60 days; GitHub disables scheduled workflows after 60 days of inactivity.
+It uses the repository secret `OPENROUTER_MANAGEMENT_KEY`. The keepalive job re-enables the schedule every 60 days; GitHub disables scheduled workflows after 60 days of inactivity.
 
 ## Rankings feed
 
@@ -103,4 +86,4 @@ It uses the repository secrets `TELEGRAM_BOT_TOKEN`, `TELEGRAM_CHANNEL_ID`, and 
 
 ## Development
 
-`just check` runs `cargo fmt --check`, clippy with `-D warnings`, and the tests. `just fmt` formats the code. The integration test (`tests/stub.rs`) runs `run()` against a local TCP stub that serves `tests/fixtures/` and the Telegram `sendMessage` response.
+`just check` runs `cargo fmt --check`, clippy with `-D warnings`, and the tests. `just fmt` formats the code. The integration test (`tests/stub.rs`) runs `run()` against a local TCP stub that serves `tests/fixtures/`.
